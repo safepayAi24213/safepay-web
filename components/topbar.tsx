@@ -1,43 +1,45 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, usePathname } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { admin, type SearchResultItem } from "@/lib/api";
+import { admin, formatRelative, API_BASE_URL, type AdminAlert, type SearchResultItem } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-
-// Map current route → readable breadcrumb. Source-of-truth for visible labels.
-const ROUTE_LABELS: Record<string, { section: string; page: string }> = {
-  "/dashboard": { section: "Overview", page: "Dashboard" },
-  "/my-alerts": { section: "Investigate", page: "My Alerts" },
-  "/alerts": { section: "Investigate", page: "All Alerts" },
-  "/cases": { section: "Investigate", page: "Case Files" },
-  "/users": { section: "Investigate", page: "Subscriber Lookup" },
-  "/audit": { section: "Investigate", page: "Audit Logs" },
-  "/login-events": { section: "Investigate", page: "Login events" },
-  "/rules": { section: "Configure", page: "Rule Management" },
-  "/admin-users": { section: "Configure", page: "User Management" },
-  "/risk-engine": { section: "Configure", page: "Model Performance" },
-  "/analytics": { section: "Configure", page: "Reports & Analytics" },
-  "/settings": { section: "Configure", page: "System Settings" },
-  "/my-performance": { section: "Personal", page: "My Performance" },
-  "/profile": { section: "Personal", page: "Profile & Password" },
-  "/transactions": { section: "Investigate", page: "Transactions" },
-  "/anomalies": { section: "Investigate", page: "Anomalies" },
-  "/profiles": { section: "Investigate", page: "Profiles" },
-  "/operations": { section: "Configure", page: "Operations" },
-  "/feedback": { section: "Configure", page: "Feedback" },
-  "/security": { section: "Configure", page: "Security" },
-};
+import { RiskBadge } from "@/components/badge";
 
 export function Topbar() {
-  const pathname = usePathname();
   const router = useRouter();
   const { user, signOut } = useAuth();
   const [pending, setPending] = useState<number | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifs, setNotifs] = useState<AdminAlert[] | null>(null);
+  const notifRef = useRef<HTMLDivElement>(null);
+
+  // Load the 5 most recent alerts the first time the panel is opened.
+  useEffect(() => {
+    if (!notifOpen || notifs !== null) return;
+    let cancelled = false;
+    admin
+      .alerts({ limit: 5 })
+      .then((r) => !cancelled && setNotifs(r.items))
+      .catch(() => !cancelled && setNotifs([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [notifOpen, notifs]);
+
+  // Close the notification panel when clicking outside.
+  useEffect(() => {
+    if (!notifOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (!notifRef.current?.contains(e.target as Node)) setNotifOpen(false);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [notifOpen]);
 
   // Poll pending alerts count every 30s so the bell badge stays current.
   useEffect(() => {
@@ -69,7 +71,6 @@ export function Topbar() {
     return () => document.removeEventListener("mousedown", onDocClick);
   }, [menuOpen]);
 
-  const crumb = ROUTE_LABELS[pathname] ?? { section: "SafePayAI", page: pathname };
   const initials = (user?.full_name || "?")
     .split(/\s+/)
     .filter(Boolean)
@@ -80,13 +81,6 @@ export function Topbar() {
   return (
     <header className="sticky top-0 z-20 h-16 border-b border-border bg-bg-elevated/70 backdrop-blur-md">
       <div className="h-full px-6 flex items-center gap-4">
-        {/* ── Breadcrumb ── */}
-        <nav className="flex items-center gap-2 text-sm min-w-0 shrink-0">
-          <span className="text-text-muted hidden md:inline">{crumb.section}</span>
-          <span className="text-text-muted hidden md:inline">/</span>
-          <span className="text-text font-semibold truncate">{crumb.page}</span>
-        </nav>
-
         {/* ── Global search ── */}
         <div className="flex-1 max-w-md mx-auto">
           <GlobalSearch onNavigate={(href) => router.push(href)} />
@@ -94,35 +88,93 @@ export function Topbar() {
 
         {/* ── Actions ── */}
         <div className="flex items-center gap-2 shrink-0">
-          <Link
-            href="/alerts"
-            className="relative grid h-9 w-9 place-items-center rounded-lg border border-border bg-surface text-text-secondary hover:text-text hover:border-primary/40 transition"
-            title="Pending alerts"
-          >
-            <BellIcon className="h-4 w-4" />
-            {pending != null && pending > 0 && (
-              <span className="absolute -top-1 -right-1 grid h-4 min-w-4 px-1 place-items-center rounded-full bg-danger text-[9px] font-bold text-white">
-                {pending > 99 ? "99+" : pending}
-              </span>
-            )}
-          </Link>
+          <div className="relative" ref={notifRef}>
+            <button
+              onClick={() => setNotifOpen((s) => !s)}
+              className="relative grid h-9 w-9 place-items-center rounded-lg border border-border bg-surface text-text-secondary hover:text-text hover:border-primary/40 transition"
+              title="Notifications"
+            >
+              <BellIcon className="h-4 w-4" />
+              {pending != null && pending > 0 && (
+                <span className="absolute -top-1 -right-1 grid h-4 min-w-4 px-1 place-items-center rounded-full bg-danger text-[9px] font-bold text-white">
+                  {pending > 99 ? "99+" : pending}
+                </span>
+              )}
+            </button>
 
-          <button
-            className="grid h-9 w-9 place-items-center rounded-lg border border-border bg-surface text-text-secondary hover:text-text hover:border-primary/40 transition"
-            title="Help"
-          >
-            <HelpIcon className="h-4 w-4" />
-          </button>
+            {notifOpen && (
+              <div className="absolute right-0 mt-2 w-80 rounded-xl border border-border bg-surface-elevated overflow-hidden z-30">
+                <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+                  <span className="text-sm font-semibold text-text">Notifications</span>
+                  {pending != null && pending > 0 && (
+                    <span className="grid h-5 min-w-5 place-items-center rounded-full bg-danger px-1.5 text-[10px] font-bold text-white">
+                      {pending > 99 ? "99+" : pending}
+                    </span>
+                  )}
+                </div>
+
+                <div className="max-h-80 overflow-y-auto">
+                  {notifs === null ? (
+                    <div className="px-4 py-6 text-center text-xs text-text-muted">Loading…</div>
+                  ) : notifs.length === 0 ? (
+                    <div className="px-4 py-6 text-center text-xs text-text-muted">
+                      No notifications yet.
+                    </div>
+                  ) : (
+                    notifs.map((a) => (
+                      <button
+                        key={a.id}
+                        onClick={() => {
+                          setNotifOpen(false);
+                          router.push(`/alerts/${a.id}`);
+                        }}
+                        className="flex w-full items-start gap-3 px-4 py-2.5 text-left transition hover:bg-surface"
+                      >
+                        <RiskBadge level={a.level} />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-sm text-text">{a.summary}</div>
+                          <div className="truncate text-[11px] text-text-muted">
+                            {(a.user_name ?? a.user_phone ?? a.user_email ?? "unknown") + " · " + formatRelative(a.created_at)}
+                          </div>
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+
+                <Link
+                  href="/alerts"
+                  onClick={() => setNotifOpen(false)}
+                  className="block border-t border-border px-4 py-2.5 text-center text-sm font-semibold text-primary hover:bg-surface transition"
+                >
+                  View all notifications
+                </Link>
+              </div>
+            )}
+          </div>
 
           {/* ── User menu ── */}
           <div className="relative" ref={menuRef}>
             <button
               onClick={() => setMenuOpen((s) => !s)}
-              className="flex items-center gap-2 h-9 pl-1 pr-2.5 rounded-lg border border-border bg-surface hover:border-primary/40 transition"
+              className="flex items-center gap-2 h-9 pl-1 pr-2.5 rounded-lg border border-border bg-surface hover:border-primary/40 transition select-none"
             >
-              <span className="grid h-7 w-7 place-items-center rounded-full bg-secondary/30 text-secondary text-xs font-bold border border-secondary/40">
-                {initials || "?"}
-              </span>
+              {user?.avatar_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={
+                    user.avatar_url.startsWith("http")
+                      ? user.avatar_url
+                      : `${API_BASE_URL}${user.avatar_url}`
+                  }
+                  alt={user.full_name}
+                  className="h-7 w-7 rounded-full object-cover border border-secondary/40"
+                />
+              ) : (
+                <span className="grid h-7 w-7 place-items-center rounded-full bg-secondary/30 text-secondary text-xs font-bold border border-secondary/40">
+                  {initials || "?"}
+                </span>
+              )}
               <span className="hidden sm:inline text-xs font-semibold text-text">
                 {user?.full_name?.split(/\s+/)[0] ?? "Account"}
               </span>
@@ -130,24 +182,36 @@ export function Topbar() {
             </button>
 
             {menuOpen && (
-              <div className="absolute right-0 mt-2 w-60 rounded-xl border border-border bg-surface-elevated shadow-elevated overflow-hidden">
-                <div className="px-4 py-3 border-b border-border">
-                  <div className="text-sm font-semibold text-text truncate">
-                    {user?.full_name ?? "—"}
-                  </div>
-                  <div className="text-xs text-text-muted truncate">
-                    {user?.email}
-                  </div>
-                  <div className="mt-2 inline-flex px-2 py-0.5 rounded-md bg-primary-soft text-primary text-[10px] font-bold uppercase tracking-wider">
-                    {user?.role}
+              <div className="absolute right-0 mt-2 w-60 rounded-xl border border-border bg-surface-elevated overflow-hidden z-30">
+                <div className="px-4 py-3 border-b border-border flex items-center gap-3">
+                  {user?.avatar_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={
+                        user.avatar_url.startsWith("http")
+                          ? user.avatar_url
+                          : `${API_BASE_URL}${user.avatar_url}`
+                      }
+                      alt={user.full_name}
+                      className="h-9 w-9 rounded-full object-cover border border-secondary/40"
+                    />
+                  ) : (
+                    <span className="grid h-9 w-9 place-items-center rounded-full bg-secondary/30 text-secondary text-xs font-bold border border-secondary/40">
+                      {initials || "?"}
+                    </span>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold text-text truncate">
+                      {user?.full_name ?? "—"}
+                    </div>
+                    <div className="text-[10px] text-text-muted truncate">
+                      {user?.email ?? ""}
+                    </div>
                   </div>
                 </div>
                 <div className="py-1.5">
                   <MenuLink href="/profile" onClick={() => setMenuOpen(false)}>
                     Profile & password
-                  </MenuLink>
-                  <MenuLink href="/my-performance" onClick={() => setMenuOpen(false)}>
-                    My performance
                   </MenuLink>
                 </div>
                 <button
@@ -157,7 +221,7 @@ export function Topbar() {
                   }}
                   className="w-full text-left px-4 py-2.5 text-sm font-medium text-danger border-t border-border hover:bg-danger-soft transition"
                 >
-                  Sign out
+                  Log out
                 </button>
               </div>
             )}
@@ -293,11 +357,6 @@ function GlobalSearch({ onNavigate }: { onNavigate: (href: string) => void }) {
         placeholder="Search transactions, users, alerts…"
         className="w-full h-9 pl-9 pr-12 rounded-lg border border-border bg-bg/60 text-sm text-text outline-none placeholder:text-text-muted focus:border-primary focus:ring-2 focus:ring-primary/30 transition"
       />
-      {!loading && (
-        <kbd className="hidden md:inline absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-semibold tracking-wider text-text-muted bg-surface border border-border rounded px-1.5 py-0.5">
-          ⌘K
-        </kbd>
-      )}
       {loading && (
         <span className="absolute right-3 top-1/2 -translate-y-1/2 inline-block h-3 w-3 rounded-full border-2 border-primary/30 border-t-primary animate-spin" />
       )}
@@ -305,7 +364,7 @@ function GlobalSearch({ onNavigate }: { onNavigate: (href: string) => void }) {
       {showDropdown && (
         <div
           ref={dropdownRef}
-          className="absolute left-0 right-0 mt-2 max-h-[480px] overflow-y-auto rounded-xl border border-border bg-surface-elevated shadow-elevated z-30"
+          className="absolute left-0 right-0 mt-2 max-h-[480px] overflow-y-auto rounded-xl border border-border bg-surface-elevated z-30"
         >
           {debounced.length < 2 ? (
             <div className="px-4 py-6 text-xs text-text-muted text-center">
@@ -437,15 +496,6 @@ function BellIcon({ className = "" }: { className?: string }) {
     <svg viewBox="0 0 24 24" className={className} {...ico}>
       <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
       <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-    </svg>
-  );
-}
-function HelpIcon({ className = "" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" className={className} {...ico}>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.8.3-1 .9-1 1.7" />
-      <line x1="12" y1="17" x2="12.01" y2="17" />
     </svg>
   );
 }

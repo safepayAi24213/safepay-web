@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { motion } from "motion/react";
 
 import { useAuth } from "@/lib/auth-context";
+import { landingFor } from "@/lib/nav-config";
 
 export default function RootRedirect() {
   const router = useRouter();
@@ -14,7 +15,7 @@ export default function RootRedirect() {
     if (loading) return;
     if (!user) router.replace("/login");
     else if (!mfaVerified) router.replace("/2fa");
-    else router.replace("/dashboard");
+    else router.replace(landingFor(user.role));
   }, [loading, user, mfaVerified, router]);
 
   return (

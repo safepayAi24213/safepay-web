@@ -1,412 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useState, useMemo } from "react";
 import { motion, AnimatePresence } from "motion/react";
 
-import { Badge } from "@/components/badge";
+import { system, type SystemInfo, operations, type OperationsHealth, type PingResult, type ThroughputPoint } from "@/lib/api";
 import { PageHeader } from "@/components/page-header";
 import { MotionCard } from "@/components/ui/motion-card";
 import { CountUp } from "@/components/ui/count-up";
-import { Sparkline } from "@/components/ui/sparkline";
-import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  operations,
-  type OperationsHealth,
-  type PingResult,
-  type ThroughputPoint,
-} from "@/lib/operations-api";
-import { compliance, type ReportSummary } from "@/lib/compliance-api";
-
-type LoadState = "idle" | "loading" | "ready" | "error";
-
-const REFRESH_MS = 15_000;
-
-export default function OperationsPage() {
-  const [health, setHealth] = useState<OperationsHealth | null>(null);
-  const [healthState, setHealthState] = useState<LoadState>("idle");
-  const [healthError, setHealthError] = useState<string | null>(null);
-
-  const [ping, setPing] = useState<PingResult | null>(null);
-  const [pingState, setPingState] = useState<LoadState>("idle");
-
-  const [pingHistory, setPingHistory] = useState<number[]>([]);
-  const [liteMode, setLiteMode] = useState(false);
-  const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  // Operational/management report
-  const [report, setReport] = useState<ReportSummary | null>(null);
-  const [reportDays, setReportDays] = useState(30);
-  const [reportErr, setReportErr] = useState<string | null>(null);
-  const [downloading, setDownloading] = useState(false);
-
-  const loadReport = useCallback(async (days: number) => {
-    setReportErr(null);
-    try {
-      setReport(await compliance.reportSummary({ days }));
-    } catch (err) {
-      setReportErr(err instanceof Error ? err.message : "Failed to load report");
-    }
-  }, []);
-
-  async function handleDownloadReport() {
-    setDownloading(true);
-    setReportErr(null);
-    try {
-      await compliance.downloadReportPdf({ days: reportDays });
-    } catch (err) {
-      setReportErr(err instanceof Error ? err.message : "Download failed");
-    } finally {
-      setDownloading(false);
-    }
-  }
-
-  const runHealth = useCallback(async () => {
-    setHealthState("loading");
-    setHealthError(null);
-    try {
-      const h = await operations.health();
-      setHealth(h);
-      setHealthState("ready");
-      setLastRefresh(new Date());
-    } catch (err) {
-      setHealthError(err instanceof Error ? err.message : "Failed to load health");
-      setHealthState("error");
-    }
-  }, []);
-
-  const runPing = useCallback(async () => {
-    setPingState("loading");
-    const result = await operations.ping();
-    setPing(result);
-    setPingState("ready");
-    setPingHistory((prev) => {
-      const next = [...prev, result.latency_ms];
-      return next.slice(-30);
-    });
-  }, []);
-
-  useEffect(() => {
-    runHealth();
-    runPing();
-  }, [runHealth, runPing]);
-
-  useEffect(() => {
-    loadReport(reportDays);
-  }, [loadReport, reportDays]);
-
-  useEffect(() => {
-    if (liteMode) {
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
-        timerRef.current = null;
-      }
-      return;
-    }
-    timerRef.current = setInterval(() => {
-      runHealth();
-      runPing();
-    }, REFRESH_MS);
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-      timerRef.current = null;
-    };
-  }, [liteMode, runHealth, runPing]);
-
-  const pingTone = useMemo(() => {
-    if (!ping) return "muted" as const;
-    if (!ping.ok) return "critical" as const;
-    if (ping.latency_ms < 150) return "success" as const;
-    if (ping.latency_ms < 500) return "warning" as const;
-    return "danger" as const;
-  }, [ping]);
-
-  const avgPing = useMemo(() => {
-    if (pingHistory.length === 0) return null;
-    const sum = pingHistory.reduce((a, b) => a + b, 0);
-    return Math.round(sum / pingHistory.length);
-  }, [pingHistory]);
-
-  const peakThroughput = useMemo(() => {
-    if (!health) return 0;
-    return health.throughput_60m.reduce((m, p) => Math.max(m, p.transactions), 0);
-  }, [health]);
-
-  const isOnline = !!ping?.ok;
-
-  return (
-    <div>
-      <PageHeader
-        title="Operations & Bandwidth"
-        subtitle="Live API health, ML model status and per-minute throughput across the SafePayAI platform."
-        action={
-          <div className="flex items-center gap-3">
-            <ToggleLite enabled={liteMode} onToggle={() => setLiteMode((v) => !v)} />
-            <button
-              type="button"
-              onClick={() => {
-                runHealth();
-                runPing();
-              }}
-              className="h-10 rounded-lg border border-border bg-bg-elevated px-4 text-sm font-semibold text-text hover:bg-surface transition-colors"
-            >
-              Refresh now
-            </button>
-          </div>
-        }
-      />
-
-      {/* Operational / management report */}
-      <MotionCard index={0} className="overflow-hidden mb-5">
-        <div className="px-5 pt-5 pb-3 flex flex-wrap items-center justify-between gap-3 border-b border-border">
-          <div>
-            <h3 className="text-base font-bold text-text">Operational report</h3>
-            <p className="text-xs text-text-muted mt-0.5">
-              Summary of activity and fraud outcomes over the selected period.
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <select
-              value={reportDays}
-              onChange={(e) => setReportDays(Number(e.target.value))}
-              className="h-10 rounded-lg border border-border bg-bg-elevated px-3 text-sm text-text"
-            >
-              <option value={7}>Last 7 days</option>
-              <option value={30}>Last 30 days</option>
-              <option value={90}>Last 90 days</option>
-            </select>
-            <button
-              type="button"
-              onClick={handleDownloadReport}
-              disabled={downloading}
-              className="h-10 rounded-lg border border-border bg-bg-elevated px-4 text-sm font-semibold text-text hover:bg-surface transition-colors disabled:opacity-50"
-            >
-              {downloading ? "Preparing…" : "Download PDF"}
-            </button>
-          </div>
-        </div>
-        {reportErr ? (
-          <div className="p-5 text-sm text-danger">{reportErr}</div>
-        ) : !report ? (
-          <div className="p-5">
-            <Skeleton className="h-16 w-full" />
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 p-5">
-            <Stat label="Transactions" value={report.transactions_total} tone="primary" />
-            <Stat label="Total amount (RWF)" value={Number(report.amount_total)} tone="muted" />
-            <Stat label="Active accounts" value={report.active_accounts} tone="muted" />
-            <Stat label="Fraud alerts" value={report.alerts_total} tone="warning" />
-            <Stat label="Completed" value={report.transactions_completed} tone="success" />
-            <Stat label="Blocked" value={report.transactions_blocked} tone="danger" />
-            <Stat label="Reported fraud" value={report.alerts_reported} tone="danger" />
-            <Stat label="Fraud rate" value={report.fraud_rate_pct} suffix="%" tone="warning" />
-          </div>
-        )}
-      </MotionCard>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <MotionCard index={0} className="overflow-hidden">
-          <div className="px-5 pt-5 pb-3 flex items-start justify-between gap-3 border-b border-border">
-            <div>
-              <h3 className="text-base font-bold text-text">API health</h3>
-              <p className="text-xs text-text-muted mt-0.5">
-                Live ping against /health on the FastAPI backend
-              </p>
-            </div>
-            <LiveBadge
-              online={isOnline}
-              loading={pingState === "loading"}
-            />
-          </div>
-          <div className="p-5 space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <Stat
-                label="Last latency"
-                value={ping?.latency_ms}
-                suffix=" ms"
-                tone={pingTone}
-                pulse={isOnline}
-              />
-              <Stat
-                label="Rolling avg"
-                value={avgPing ?? undefined}
-                suffix=" ms"
-                tone="muted"
-              />
-              <Stat
-                label="HTTP status"
-                value={ping ? String(ping.status) : "—"}
-                tone="muted"
-              />
-              <Stat
-                label="Samples"
-                value={pingHistory.length > 0 ? `${pingHistory.length}/30` : "0"}
-                tone="muted"
-              />
-            </div>
-            <LatencySpark history={pingHistory} online={isOnline} />
-          </div>
-        </MotionCard>
-
-        <MotionCard index={1} className="overflow-hidden">
-          <div className="px-5 pt-5 pb-3 flex items-start justify-between gap-3 border-b border-border">
-            <div>
-              <h3 className="text-base font-bold text-text">ML scorer</h3>
-              <p className="text-xs text-text-muted mt-0.5">
-                Lightweight model toggle and load status
-              </p>
-            </div>
-            <Badge tone={health?.ml_loaded ? "ai" : "muted"}>
-              {health?.ml_loaded ? "loaded" : "rule-only"}
-            </Badge>
-          </div>
-          <div className="p-5 space-y-4">
-            <KeyValue label="Model version" value={health?.model_version ?? "—"} mono />
-            <KeyValue
-              label="Mode"
-              value={health?.ml_loaded ? "ML + rules ensemble" : "Rule-engine only"}
-            />
-            <KeyValue
-              label="Avg txns / min (60m)"
-              value={
-                health ? `${health.avg_txns_per_min_last_60m.toFixed(2)} / min` : "—"
-              }
-              mono
-            />
-            <p className="text-xs text-text-muted leading-relaxed">
-              When the joblib model is absent the platform falls back to the rule engine
-              automatically — no downtime, just lower confidence.
-            </p>
-          </div>
-        </MotionCard>
-
-        <MotionCard index={2} className="overflow-hidden">
-          <div className="px-5 pt-5 pb-3 border-b border-border">
-            <h3 className="text-base font-bold text-text">Bandwidth tier</h3>
-            <p className="text-xs text-text-muted mt-0.5">
-              Active accounts and lite-mode footprint
-            </p>
-          </div>
-          <div className="p-5 space-y-4">
-            <Stat
-              label="Active money accounts"
-              value={health?.active_accounts}
-              tone="primary"
-            />
-            <div className="grid grid-cols-2 gap-3">
-              <KeyValue
-                label="Lite mode (this tab)"
-                value={liteMode ? "On" : "Off"}
-              />
-              <KeyValue
-                label="Refresh cadence"
-                value={liteMode ? "manual" : `${REFRESH_MS / 1000}s`}
-              />
-            </div>
-            <p className="text-xs text-text-muted leading-relaxed">
-              Enable lite mode on slow networks to stop polling. The page will only
-              refresh when you click <span className="text-text-secondary">Refresh now</span>.
-            </p>
-          </div>
-        </MotionCard>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 mt-5">
-        <MotionCard index={3} className="lg:col-span-2 overflow-hidden">
-          <div className="px-5 pt-5 pb-3 flex items-start justify-between gap-3 border-b border-border">
-            <div>
-              <h3 className="text-base font-bold text-text">Edge throughput — last 60 minutes</h3>
-              <p className="text-xs text-text-muted mt-0.5">
-                Per-minute transaction count, a proxy for cache/edge load
-              </p>
-            </div>
-            <span className="text-[11px] text-text-muted num-tabular">
-              peak <span className="text-text font-bold">{peakThroughput}</span> txn/min
-            </span>
-          </div>
-          <div className="p-5">
-            {healthState === "loading" && !health && (
-              <Skeleton className="h-48 w-full rounded" />
-            )}
-            {healthState === "error" && (
-              <EmptyState
-                title="Throughput unavailable"
-                description={healthError ?? "Failed to load health metrics."}
-              />
-            )}
-            {health && health.throughput_60m.length > 0 &&
-              !health.throughput_60m.every((p) => p.transactions === 0) && (
-                <ThroughputChart points={health.throughput_60m} peak={peakThroughput} />
-              )}
-            {health &&
-              health.throughput_60m.length > 0 &&
-              health.throughput_60m.every((p) => p.transactions === 0) && (
-                <EmptyState
-                  title="Quiet hour"
-                  description="No transaction activity in the last 60 minutes."
-                />
-              )}
-          </div>
-        </MotionCard>
-
-        <MotionCard index={4} className="overflow-hidden">
-          <div className="px-5 pt-5 pb-3 border-b border-border">
-            <h3 className="text-base font-bold text-text">24h uptime</h3>
-            <p className="text-xs text-text-muted mt-0.5">
-              System counters over the last day
-            </p>
-          </div>
-          <ul className="px-5 py-4 space-y-3">
-            <UptimeRow
-              label="Transactions (24h)"
-              value={health?.txn_count_24h}
-              tone="primary"
-              index={0}
-            />
-            <UptimeRow
-              label="Transactions (60m)"
-              value={health?.txn_count_60m}
-              tone="primary"
-              index={1}
-            />
-            <UptimeRow
-              label="Alerts raised (24h)"
-              value={health?.alerts_count_24h}
-              tone="warning"
-              index={2}
-            />
-            <UptimeRow
-              label="Blocked txns (24h)"
-              value={health?.blocked_count_24h}
-              tone="critical"
-              index={3}
-            />
-            <UptimeRow
-              label="Avg latency (rolling)"
-              value={avgPing ?? undefined}
-              suffix=" ms"
-              tone="muted"
-              index={4}
-            />
-          </ul>
-          <div className="px-5 py-3 border-t border-border text-[11px] text-text-muted">
-            Server time:{" "}
-            <span className="font-mono text-text-secondary">
-              {health ? new Date(health.server_time).toLocaleTimeString() : "—"}
-            </span>
-            {lastRefresh && (
-              <span className="ml-2">
-                · refreshed {lastRefresh.toLocaleTimeString()}
-              </span>
-            )}
-          </div>
-        </MotionCard>
-      </div>
-    </div>
-  );
-}
+import { EmptyState } from "@/components/ui/empty-state";
+import { Sparkline } from "@/components/ui/sparkline";
 
 // ─── Sub-components ────────────────────────────────────────────────────────
 
@@ -438,23 +41,6 @@ function LiveBadge({ online, loading }: { online: boolean; loading: boolean }) {
       </span>
       down
     </span>
-  );
-}
-
-function ToggleLite({ enabled, onToggle }: { enabled: boolean; onToggle: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onToggle}
-      className={`h-10 rounded-lg border px-3 text-xs font-semibold uppercase tracking-wider transition-colors ${
-        enabled
-          ? "bg-primary text-[#0B1220] border-primary"
-          : "border-border bg-bg-elevated text-text-secondary hover:bg-surface"
-      }`}
-      aria-pressed={enabled}
-    >
-      Lite mode {enabled ? "on" : "off"}
-    </button>
   );
 }
 
@@ -507,75 +93,6 @@ function Stat({
   );
 }
 
-function KeyValue({
-  label,
-  value,
-  mono = false,
-}: {
-  label: string;
-  value: string;
-  mono?: boolean;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-3">
-      <span className="text-[10px] font-bold uppercase tracking-wider text-text-muted">
-        {label}
-      </span>
-      <span
-        className={`text-sm text-text-secondary ${mono ? "font-mono num-tabular" : ""} truncate max-w-[60%] text-right`}
-        title={value}
-      >
-        {value}
-      </span>
-    </div>
-  );
-}
-
-function UptimeRow({
-  label,
-  value,
-  tone,
-  index,
-  suffix,
-}: {
-  label: string;
-  value: number | undefined;
-  tone: "primary" | "warning" | "critical" | "muted";
-  index: number;
-  suffix?: string;
-}) {
-  const dotCls: Record<typeof tone, string> = {
-    primary: "bg-primary",
-    warning: "bg-warning",
-    critical: "bg-critical",
-    muted: "bg-text-muted",
-  };
-  const hasValue = typeof value === "number" && Number.isFinite(value);
-  return (
-    <motion.li
-      initial={{ opacity: 0, x: -6 }}
-      animate={{ opacity: 1, x: 0 }}
-      transition={{
-        delay: Math.min(0.25, 0.05 + index * 0.04),
-        type: "spring",
-        stiffness: 220,
-        damping: 22,
-      }}
-      className="flex items-center gap-3"
-    >
-      <span className={`block h-2.5 w-2.5 rounded-full ${dotCls[tone]}`} />
-      <span className="flex-1 text-sm text-text-secondary">{label}</span>
-      <span className="num-tabular font-bold text-text">
-        {hasValue ? (
-          <CountUp value={value as number} suffix={suffix} />
-        ) : (
-          "—"
-        )}
-      </span>
-    </motion.li>
-  );
-}
-
 function LatencySpark({ history, online }: { history: number[]; online: boolean }) {
   if (history.length === 0) {
     return (
@@ -605,8 +122,6 @@ function LatencySpark({ history, online }: { history: number[]; online: boolean 
     </div>
   );
 }
-
-// ─── Throughput chart ─────────────────────────────────────────────────────
 
 type BarHover = { i: number; x: number; w: number; h: number; y: number } | null;
 
@@ -725,7 +240,7 @@ function ThroughputChart({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.12 }}
-              className="pointer-events-none absolute rounded-lg border border-border bg-surface-elevated/95 backdrop-blur px-3 py-2 shadow-elevated text-xs"
+              className="pointer-events-none absolute rounded-lg border border-border bg-surface-elevated/95 backdrop-blur px-3 py-2 shadow-elevated text-xs z-20"
               style={{
                 left: `${(hover.x / W) * 100}%`,
                 top: `${(hover.y / H) * 100}%`,
@@ -754,6 +269,281 @@ function ThroughputChart({
         <span>60 min ago</span>
         <span>30 min ago</span>
         <span>now</span>
+      </div>
+    </div>
+  );
+}
+
+// ─── Operations Page ───────────────────────────────────────────────────────
+
+export default function OperationsPage() {
+  const [info, setInfo] = useState<SystemInfo | null>(null);
+  const [health, setHealth] = useState<OperationsHealth | null>(null);
+  const [ping, setPing] = useState<PingResult | null>(null);
+  const [pingHistory, setPingHistory] = useState<number[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [sysInfo, opHealth, pingResult] = await Promise.all([
+        system.info(),
+        operations.health(),
+        operations.ping(),
+      ]);
+      setInfo(sysInfo);
+      setHealth(opHealth);
+      setPing(pingResult);
+      setPingHistory((prev) => {
+        const next = [...prev, pingResult.latency_ms];
+        return next.slice(-30);
+      });
+    } catch (err) {
+      console.error("Failed to load operations metrics:", err);
+      setError(err instanceof Error ? err.message : "Failed to load system metrics");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadData();
+    const interval = setInterval(loadData, 15000);
+    return () => clearInterval(interval);
+  }, [loadData]);
+
+  const systemsOperational = useMemo(() => {
+    if (!ping) return false;
+    return ping.ok && health?.api_ok;
+  }, [ping, health]);
+
+  const peakThroughput = useMemo(() => {
+    if (!health) return 0;
+    return health.throughput_60m.reduce((m, p) => Math.max(m, p.transactions), 0);
+  }, [health]);
+
+  const avgPing = useMemo(() => {
+    if (pingHistory.length === 0) return null;
+    const sum = pingHistory.reduce((a, b) => a + b, 0);
+    return Math.round(sum / pingHistory.length);
+  }, [pingHistory]);
+
+  const pingTone = useMemo(() => {
+    if (!ping) return "muted" as const;
+    if (!ping.ok) return "critical" as const;
+    if (ping.latency_ms < 150) return "success" as const;
+    if (ping.latency_ms < 500) return "warning" as const;
+    return "danger" as const;
+  }, [ping]);
+
+  if (loading && !info) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="System & Performance" subtitle="Operations" />
+        <Skeleton className="h-32 w-full rounded-2xl" />
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+          <Skeleton className="h-28 w-full rounded-2xl" />
+          <Skeleton className="h-28 w-full rounded-2xl" />
+          <Skeleton className="h-28 w-full rounded-2xl" />
+          <Skeleton className="h-28 w-full rounded-2xl" />
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !info || !health) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="System & Performance" subtitle="Operations" />
+        <EmptyState
+          title="Could not load system details"
+          description={error ?? "An unexpected error occurred while loading diagnostic info."}
+          action={
+            <button
+              onClick={loadData}
+              className="mt-4 px-4 h-10 rounded-lg bg-primary text-[#0B1220] font-semibold text-xs hover:brightness-110 active:scale-98 transition cursor-pointer"
+            >
+              Retry Connection
+            </button>
+          }
+        />
+      </div>
+    );
+  }
+
+  const envColor =
+    info.environment === "production"
+      ? "text-danger"
+      : info.environment === "staging"
+        ? "text-warning"
+        : "text-primary";
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <PageHeader
+          title="System & Performance"
+          subtitle="Operations"
+        />
+        <button
+          onClick={loadData}
+          disabled={loading}
+          className="h-10 px-4 rounded-lg border border-border bg-surface text-xs font-semibold text-text-secondary hover:text-text transition active:scale-98 disabled:opacity-50 cursor-pointer"
+        >
+          {loading ? "Refreshing..." : "Refresh now"}
+        </button>
+      </div>
+
+      {/* ─── Overall System Status Banner ────────────────────────────────── */}
+      <MotionCard index={0} className="relative overflow-hidden border border-border/80">
+        <div className="p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="text-[10px] font-bold text-text-muted/65 uppercase tracking-wide">
+              Overall System Status
+            </div>
+            <div className="flex items-center gap-2">
+              <span className={`h-2.5 w-2.5 rounded-full ${systemsOperational ? "bg-success animate-pulse" : "bg-danger animate-pulse"}`} />
+              <h2 className="text-xl font-black text-text tracking-tight">
+                {systemsOperational ? "ALL SYSTEMS OPERATIONAL" : "SYSTEM PERFORMANCE DEGRADED"}
+              </h2>
+            </div>
+            <p className="text-xs text-text-muted">
+              Monitoring active transactions routing, rule validations, and ML classification pipelines.
+            </p>
+          </div>
+          <div className="shrink-0 flex items-center gap-3">
+            <div className="text-right">
+              <div className="text-[9px] font-bold text-text-muted uppercase tracking-wider">API Latency</div>
+              <div className="text-lg font-bold text-text num-tabular">{ping?.latency_ms ?? "—"} ms</div>
+            </div>
+            <div className="h-8 w-px bg-border/40" />
+            <div className="text-right">
+              <div className="text-[9px] font-bold text-text-muted uppercase tracking-wider">API Environment</div>
+              <div className={`text-lg font-bold uppercase ${envColor}`}>{info.environment}</div>
+            </div>
+          </div>
+        </div>
+      </MotionCard>
+
+      {/* ─── Key Performance Indicators (KPIs) ───────────────────────────── */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+        <MotionCard index={1} className="p-4 relative overflow-hidden">
+          <div className="text-[9px] font-bold text-text-muted/65 uppercase tracking-wide">
+            Total Transactions
+          </div>
+          <div className="mt-2 text-2xl font-black text-text num-tabular">
+            <CountUp value={info.transactions_total} />
+          </div>
+          <div className="text-[10px] text-text-muted mt-1">
+            Stored in database lifetime
+          </div>
+        </MotionCard>
+
+        <MotionCard index={2} className="p-4 relative overflow-hidden">
+          <div className="text-[9px] font-bold text-text-muted/65 uppercase tracking-wide">
+            Pending Fraud Alerts
+          </div>
+          <div className="mt-2 text-2xl font-black text-warning num-tabular">
+            <CountUp value={info.alerts_by_status.pending} />
+          </div>
+          <div className="text-[10px] text-text-muted mt-1">
+            Awaiting manual analyst review
+          </div>
+        </MotionCard>
+
+        <MotionCard index={3} className="p-4 relative overflow-hidden">
+          <div className="text-[9px] font-bold text-text-muted/65 uppercase tracking-wide">
+            Confirmed Fraud
+          </div>
+          <div className="mt-2 text-2xl font-black text-danger num-tabular">
+            <CountUp value={info.alerts_by_status.reported} />
+          </div>
+          <div className="text-[10px] text-text-muted mt-1">
+            Reported or auto-blocked as fraud
+          </div>
+        </MotionCard>
+
+        <MotionCard index={4} className="p-4 relative overflow-hidden">
+          <div className="text-[9px] font-bold text-text-muted/65 uppercase tracking-wide">
+            Active Merchants
+          </div>
+          <div className="mt-2 text-2xl font-black text-success num-tabular">
+            <CountUp value={info.billers_active} />
+          </div>
+          <div className="text-[10px] text-text-muted mt-1">
+            Configured billers and payees
+          </div>
+        </MotionCard>
+      </div>
+
+      {/* ─── Throughput & Latency Charts ────────────────────────────────── */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <MotionCard index={5} className="lg:col-span-2 overflow-hidden border border-border/80">
+          <div className="px-5 pt-5 pb-3 flex items-start justify-between gap-3 border-b border-border">
+            <div>
+              <h3 className="text-base font-bold text-text">Transaction throughput — last 60 minutes</h3>
+              <p className="text-xs text-text-muted mt-0.5">
+                Per-minute transaction count, a proxy for cache/edge load
+              </p>
+            </div>
+            <span className="text-[11px] text-text-muted num-tabular">
+              peak <span className="text-text font-bold">{peakThroughput}</span> txn/min
+            </span>
+          </div>
+          <div className="p-5">
+            {health.throughput_60m.length > 0 &&
+              !health.throughput_60m.every((p) => p.transactions === 0) ? (
+                <ThroughputChart points={health.throughput_60m} peak={peakThroughput} />
+              ) : (
+                <EmptyState
+                  title="Quiet hour"
+                  description="No transaction activity recorded in the last 60 minutes."
+                />
+              )}
+          </div>
+        </MotionCard>
+
+        <MotionCard index={6} className="overflow-hidden border border-border/80">
+          <div className="px-5 pt-5 pb-3 flex items-start justify-between gap-3 border-b border-border">
+            <div>
+              <h3 className="text-base font-bold text-text">Processing Latency</h3>
+              <p className="text-xs text-text-muted mt-0.5">
+                Live ping response metrics from core gateways
+              </p>
+            </div>
+            <LiveBadge online={!!ping?.ok} loading={loading} />
+          </div>
+          <div className="p-5 space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <Stat
+                label="Last Latency"
+                value={ping?.latency_ms}
+                suffix=" ms"
+                tone={pingTone}
+                pulse={!!ping?.ok}
+              />
+              <Stat
+                label="Rolling Avg"
+                value={avgPing ?? undefined}
+                suffix=" ms"
+                tone="muted"
+              />
+              <Stat
+                label="HTTP Status"
+                value={ping ? String(ping.status) : "—"}
+                tone="muted"
+              />
+              <Stat
+                label="Samples"
+                value={pingHistory.length > 0 ? `${pingHistory.length}/30` : "0"}
+                tone="muted"
+              />
+            </div>
+            <LatencySpark history={pingHistory} online={!!ping?.ok} />
+          </div>
+        </MotionCard>
       </div>
     </div>
   );

@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from "motion/react";
 
 import { ApiError, auth, type TotpSetupDTO } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { landingFor } from "@/lib/nav-config";
 
 const CODE_LENGTH = 6;
 
@@ -26,7 +27,7 @@ export default function TwoFactorPage() {
   useEffect(() => {
     if (bootstrapping) return;
     if (!user) router.replace("/login");
-    else if (mfaVerified) router.replace("/dashboard");
+    else if (mfaVerified) router.replace(landingFor(user.role));
   }, [bootstrapping, user, mfaVerified, router]);
 
   // On mount, hit /totp/setup so we know whether to show the QR.
@@ -59,7 +60,7 @@ export default function TwoFactorPage() {
       const r = await auth.totpVerify(value);
       applyMfa({ access_token: r.access_token }, r.mfa_enrolled);
       setSuccess(true);
-      setTimeout(() => router.replace("/dashboard"), 700);
+      setTimeout(() => router.replace(landingFor(user?.role)), 700);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Verification failed.");
       setCode("");
@@ -98,148 +99,156 @@ export default function TwoFactorPage() {
     : "Scan the QR code with Google Authenticator (or any TOTP app), then enter the 6-digit code below to finish setup.";
 
   return (
-    <div className="flex flex-1 min-h-[100vh] items-center justify-center px-4 py-6">
-      {/* mesh backdrop */}
-      <div aria-hidden className="fixed inset-0 bg-mesh-2 -z-10" />
+    <div className="flex min-h-screen flex-1">
+      {/* ── Left: official logo ── */}
+      <div className="relative hidden w-[44%] items-center justify-center overflow-hidden border-r border-border bg-bg-elevated/40 p-10 lg:flex">
+        <div aria-hidden className="absolute inset-0 bg-mesh-2 -z-10" />
 
-      <motion.div
-        initial={{ opacity: 0, y: 16, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.45, ease: "easeOut" }}
-        className="w-full max-w-2xl"
-      >
-        {/* mini brand */}
-        <div className="mb-3 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="grid h-10 w-10 place-items-center rounded-xl bg-primary-soft border border-primary/30">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-                <path d="M12 2L4 5v7c0 5 3.5 9.4 8 10 4.5-.6 8-5 8-10V5l-8-3z" stroke="#06B6D4" strokeWidth="2" strokeLinejoin="round" fill="rgba(6,182,212,0.2)" />
-                <path d="M8.5 12l2.5 2.5L16 9" stroke="#06B6D4" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </div>
-            <div className="leading-none">
-              <div className="font-bold text-text">SafePayAI</div>
-              <div className="text-[10px] font-semibold uppercase tracking-widest text-primary">
-                Two-factor verification
+        {/* Official logo, painted in brand cyan via CSS mask (matches login). */}
+        <div
+          role="img"
+          aria-label="SafePayAI"
+          className="w-3/4 max-w-sm select-none aspect-[781/412]"
+          style={{
+            backgroundColor: "#06B6D4",
+            WebkitMaskImage: "url(/safepayai-logo.png)",
+            maskImage: "url(/safepayai-logo.png)",
+            WebkitMaskRepeat: "no-repeat",
+            maskRepeat: "no-repeat",
+            WebkitMaskSize: "contain",
+            maskSize: "contain",
+            WebkitMaskPosition: "center",
+            maskPosition: "center",
+          }}
+        />
+      </div>
+
+      {/* ── Right: form panel ── */}
+      <div className="relative flex w-full items-center justify-center px-6 py-10 lg:w-[56%]">
+        <div aria-hidden className="absolute inset-0 bg-mesh-2 -z-10 lg:hidden" />
+
+        <motion.div
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, ease: "easeOut" }}
+          className="w-full max-w-md"
+        >
+          {/* top row: mobile brand + cancel */}
+          <div className="mb-8 flex items-center justify-between">
+            <div className="flex items-center gap-2.5 lg:hidden">
+              <div className="grid h-9 w-9 place-items-center rounded-lg bg-primary-soft border border-primary/30">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                  <path d="M12 2L4 5v7c0 5 3.5 9.4 8 10 4.5-.6 8-5 8-10V5l-8-3z" stroke="#06B6D4" strokeWidth="2" strokeLinejoin="round" fill="rgba(6,182,212,0.2)" />
+                  <path d="M8.5 12l2.5 2.5L16 9" stroke="#06B6D4" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
               </div>
+              <span className="font-bold text-text">SafePayAI</span>
             </div>
-          </div>
-          <button
-            onClick={signOut}
-            className="text-xs font-semibold text-text-muted hover:text-danger transition"
-          >
-            Cancel & sign out
-          </button>
-        </div>
-
-        <div className="overflow-hidden">
-          <div className="px-7 py-4">
-            <h1 className="text-xl font-bold tracking-tight text-text">{headline}</h1>
-            <p className="mt-1 text-sm text-text-secondary max-w-lg">{subline}</p>
+            <button
+              onClick={signOut}
+              className="ml-auto text-xs font-semibold text-text-muted transition hover:text-danger"
+            >
+              Cancel & sign out
+            </button>
           </div>
 
-          <div className={`grid ${enrolled ? "" : "md:grid-cols-[1fr_1fr]"}`}>
-            {/* — Left: QR + secret (only when not enrolled) — */}
+          <h1 className="text-2xl font-bold tracking-tight text-text">{headline}</h1>
+          <p className="mt-1.5 text-sm text-text-secondary">{subline}</p>
+
+          {/* QR + secret (setup only) */}
+          <AnimatePresence>
+            {!enrolled && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                className="mt-6 rounded-xl border border-border bg-bg-elevated/40 p-4"
+              >
+                <div className="mb-2 text-[11px] font-bold uppercase tracking-widest text-text-muted">
+                  Scan with your authenticator
+                </div>
+                <div className="inline-block rounded-2xl bg-white p-2.5">
+                  {setup ? (
+                    <div
+                      className="h-36 w-36 [&_svg]:h-full [&_svg]:w-full"
+                      dangerouslySetInnerHTML={{ __html: setup.qr_svg }}
+                    />
+                  ) : (
+                    <div className="grid h-36 w-36 place-items-center text-bg text-xs">
+                      {setupError ? "Failed" : "Generating QR…"}
+                    </div>
+                  )}
+                </div>
+                <div className="mt-4">
+                  <div className="text-[11px] font-bold uppercase tracking-widest text-text-muted">
+                    Or enter secret manually
+                  </div>
+                  <div className="mt-2 flex items-center gap-2">
+                    <code className="flex-1 break-all rounded-lg border border-border bg-bg-elevated px-3 py-2 font-mono text-xs text-text-secondary">
+                      {setup?.secret ?? "…"}
+                    </code>
+                    <button
+                      onClick={copySecret}
+                      className="h-9 rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-text-secondary transition hover:border-primary/40 hover:text-primary"
+                    >
+                      {secretCopied ? "Copied" : "Copy"}
+                    </button>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <div className="mt-7">
+            <div className="mb-3 text-[11px] font-bold uppercase tracking-widest text-text-muted">
+              {enrolled ? "Your 6-digit code" : "Then enter the 6-digit code"}
+            </div>
+
+            <OtpCells
+              length={CODE_LENGTH}
+              value={code}
+              onChange={setCode}
+              disabled={busy || success}
+              refs={inputRefs}
+              state={success ? "success" : error ? "error" : "idle"}
+            />
+
             <AnimatePresence>
-              {!enrolled && (
+              {error && !success && (
                 <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0 }}
-                  className="p-5 border-b md:border-b-0 md:border-r border-border bg-bg-elevated/30"
+                  className="mt-4 rounded-lg border border-danger/40 bg-danger-soft px-3 py-2 text-sm text-danger"
                 >
-                  <div className="text-[11px] font-bold uppercase tracking-widest text-text-muted mb-2">
-                    Scan with your authenticator
-                  </div>
-                  <div className="rounded-2xl bg-white p-2.5 inline-block">
-                    {setup ? (
-                      <div
-                        className="h-36 w-36 [&_svg]:h-full [&_svg]:w-full"
-                        dangerouslySetInnerHTML={{ __html: setup.qr_svg }}
-                      />
-                    ) : (
-                      <div className="h-36 w-36 grid place-items-center text-bg text-xs">
-                        {setupError ? "Failed" : "Generating QR…"}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="mt-4">
-                    <div className="text-[11px] font-bold uppercase tracking-widest text-text-muted">
-                      Or enter secret manually
-                    </div>
-                    <div className="mt-2 flex items-center gap-2">
-                      <code className="flex-1 rounded-lg border border-border bg-bg-elevated px-3 py-2 text-xs font-mono text-text-secondary break-all">
-                        {setup?.secret ?? "…"}
-                      </code>
-                      <button
-                        onClick={copySecret}
-                        className="h-9 px-3 rounded-lg border border-border bg-surface text-xs font-semibold text-text-secondary hover:text-primary hover:border-primary/40 transition"
-                      >
-                        {secretCopied ? "Copied" : "Copy"}
-                      </button>
-                    </div>
-                    <p className="mt-2 text-[11px] text-text-muted">
-                      Issuer: <span className="text-text-secondary">{setup?.issuer ?? "—"}</span>{" "}
-                      · Account: <span className="text-text-secondary">{setup?.account ?? user.email}</span>
-                    </p>
-                  </div>
+                  {error}
+                </motion.div>
+              )}
+              {success && (
+                <motion.div
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="mt-4 inline-flex items-center gap-2 rounded-lg border border-success/40 bg-success-soft px-3 py-2 text-sm text-success"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                  Verified · entering the control plane…
                 </motion.div>
               )}
             </AnimatePresence>
 
-            {/* — Right: OTP input — */}
-            <div className="p-5">
-              <div className="text-[11px] font-bold uppercase tracking-widest text-text-muted mb-3">
-                {enrolled ? "Your 6-digit code" : "Then enter the 6-digit code"}
-              </div>
-
-              <OtpCells
-                length={CODE_LENGTH}
-                value={code}
-                onChange={setCode}
-                disabled={busy || success}
-                refs={inputRefs}
-                state={success ? "success" : error ? "error" : "idle"}
-              />
-
-              <AnimatePresence>
-                {error && !success && (
-                  <motion.div
-                    initial={{ opacity: 0, y: -4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0 }}
-                    className="mt-4 rounded-lg border border-danger/40 bg-danger-soft px-3 py-2 text-sm text-danger"
-                  >
-                    {error}
-                  </motion.div>
-                )}
-                {success && (
-                  <motion.div
-                    initial={{ opacity: 0, y: -4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className="mt-4 rounded-lg border border-success/40 bg-success-soft px-3 py-2 text-sm text-success inline-flex items-center gap-2"
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="20 6 9 17 4 12" />
-                    </svg>
-                    Verified · entering the control plane…
-                  </motion.div>
-                )}
-              </AnimatePresence>
-
-              <button
-                onClick={() => verify(code)}
-                disabled={busy || success || code.length !== CODE_LENGTH}
-                className="mt-5 inline-flex h-11 items-center justify-center rounded-xl bg-primary px-10 font-semibold transition-all hover:bg-primary-deep hover:shadow-lg hover:shadow-primary/30 disabled:opacity-50 disabled:cursor-not-allowed"
-                style={{ color: "#0B1220" }}
-              >
-                {busy ? "Verifying…" : "Continue"}
-              </button>
-            </div>
+            <button
+              onClick={() => verify(code)}
+              disabled={busy || success || code.length !== CODE_LENGTH}
+              className="mt-6 inline-flex h-11 w-full items-center justify-center rounded-xl bg-primary px-10 font-semibold transition-all hover:bg-primary-deep hover:shadow-lg hover:shadow-primary/30 disabled:cursor-not-allowed disabled:opacity-50"
+              style={{ color: "#0B1220" }}
+            >
+              {busy ? "Verifying…" : "Continue"}
+            </button>
           </div>
-        </div>
-      </motion.div>
+        </motion.div>
+      </div>
     </div>
   );
 }
@@ -323,7 +332,7 @@ function OtpCells({
             maxLength={1}
             disabled={disabled}
             autoFocus={i === 0}
-            className={`h-14 w-14 rounded-none border-2 text-center text-2xl font-bold tabular-nums outline-none transition-all ${cellState}`}
+            className={`h-14 w-14 rounded-3xl border-2 text-center text-2xl font-bold tabular-nums outline-none transition-all ${cellState}`}
           />
         );
       })}

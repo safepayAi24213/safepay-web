@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { useAuth } from "@/lib/auth-context";
 import { ApiError } from "@/lib/api";
+import { landingFor } from "@/lib/nav-config";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -17,7 +18,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (bootstrapping) return;
-    if (user && mfaVerified) router.replace("/dashboard");
+    if (user && mfaVerified) router.replace(landingFor(user.role));
     else if (user && !mfaVerified) router.replace("/2fa");
   }, [bootstrapping, user, mfaVerified, router]);
 
@@ -31,6 +32,7 @@ export default function LoginPage() {
       if (result.mfa_required) {
         router.replace("/2fa");
       } else {
+        // Web roles always require TOTP, so this branch is a safe fallback only.
         router.replace("/dashboard");
       }
     } catch (err) {

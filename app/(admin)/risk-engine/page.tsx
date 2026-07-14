@@ -13,6 +13,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import {
   riskengine,
   RiskEngineApiError,
+  type MlFeaturesDTO,
+  type RetrainStatusDTO,
   type RiskConfigDTO,
   type RiskPerformanceDTO,
   type RiskThresholds,
@@ -72,6 +74,10 @@ export default function RiskEnginePage() {
   const [mlLoaded, setMlLoaded] = useState<boolean | null>(null);
   const [mlReloading, setMlReloading] = useState(false);
   const [mlError, setMlError] = useState<string | null>(null);
+  const [mlFeatures, setMlFeatures] = useState<MlFeaturesDTO | null>(null);
+  const [retrainStatus, setRetrainStatus] = useState<RetrainStatusDTO | null>(null);
+  const [retraining, setRetraining] = useState(false);
+  const [retrainMsg, setRetrainMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -80,24 +86,27 @@ export default function RiskEnginePage() {
   const [rowBusy, setRowBusy] = useState<string | null>(null);
   const [rowSaved, setRowSaved] = useState<string | null>(null);
 
-  // Initial load
+  // Initial load — runs once; loading/fetchError already start at their
+  // initial values, so we only flip them inside the promise callbacks.
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setFetchError(null);
 
     Promise.all([
       riskengine.getConfig(),
       riskengine.performance(),
       riskengine.mlStatus(),
+      riskengine.mlFeatures().catch(() => null),
+      riskengine.mlRetrainStatus().catch(() => null),
     ])
-      .then(([cfg, p, ml]) => {
+      .then(([cfg, p, ml, features, retrain]) => {
         if (cancelled) return;
         setConfig(cfg);
         setDraftThresholds(cfg.thresholds);
         setDraftWeights({ ...cfg.signal_weights });
         setPerf(p);
         setMlLoaded(ml.loaded);
+        if (features) setMlFeatures(features);
+        if (retrain) setRetrainStatus(retrain);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -199,6 +208,26 @@ export default function RiskEnginePage() {
       }
     } finally {
       setRowBusy(null);
+    }
+  }
+
+  async function handleRetrain() {
+    setRetraining(true);
+    setRetrainMsg(null);
+    try {
+      await riskengine.mlRetrain();
+      setRetrainMsg("Retrain queued — the model will reload automatically when done.");
+      // Refresh retrain status after a short delay
+      setTimeout(async () => {
+        const s = await riskengine.mlRetrainStatus().catch(() => null);
+        if (s) setRetrainStatus(s);
+        const f = await riskengine.mlFeatures().catch(() => null);
+        if (f) setMlFeatures(f);
+      }, 3000);
+    } catch {
+      setRetrainMsg("Failed to queue retrain. Check your admin permissions.");
+    } finally {
+      setRetraining(false);
     }
   }
 
@@ -369,19 +398,45 @@ export default function RiskEnginePage() {
             </p>
           </div>
           <div className="px-5 py-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-text-secondary">Model loaded</span>
-              {mlLoaded === null ? (
-                <Skeleton className="h-5 w-12 rounded-full" />
-              ) : mlLoaded ? (
-                <Badge tone="success">Yes</Badge>
-              ) : (
-                <Badge tone="muted">No</Badge>
-              )}
-            </div>
+            {mlLoaded === null ? (
+              <Skeleton className="h-16 rounded-lg" />
+            ) : (
+              <div
+                className={`flex items-center gap-3 rounded-lg border px-3 py-3 ${
+                  mlLoaded ? "border-success/30 bg-success/5" : "border-border bg-bg-elevated/40"
+                }`}
+              >
+                <span
+                  className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${
+                    mlLoaded ? "bg-success/15 text-success" : "bg-text-muted/15 text-text-muted"
+                  }`}
+                >
+                  {mlLoaded ? (
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M20 6 9 17l-5-5" />
+                    </svg>
+                  ) : (
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+                      <path d="M5 12h14" />
+                    </svg>
+                  )}
+                </span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-text">
+                    {mlLoaded ? "Active — rules + ML blend" : "Inactive — rules only"}
+                    {mlLoaded && <span className="block h-1.5 w-1.5 rounded-full bg-success animate-pulse" />}
+                  </div>
+                  <div className="text-[11px] text-text-muted">
+                    {mlLoaded
+                      ? "Scoring blends the trained model with the rule engine."
+                      : "No model on disk — the engine scores with rules alone."}
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="rounded-lg border border-border bg-bg-elevated/40 px-3 py-2.5 text-xs text-text-muted">
-              Blend weight when loaded: <span className="text-text font-semibold num-tabular">60%</span> rules ·{" "}
+              Blend weight when active: <span className="text-text font-semibold num-tabular">60%</span> rules ·{" "}
               <span className="text-text font-semibold num-tabular">40%</span> ML probability.
             </div>
 
@@ -560,6 +615,148 @@ export default function RiskEnginePage() {
           </table>
         </div>
       </MotionCard>
+
+      {/* ── Adaptive Learning Status ───────────────────────────────────── */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-4">
+        <MotionCard index={5} interactive={false}>
+          <div className="px-5 py-4 border-b border-border flex items-center justify-between">
+            <div>
+              <h3 className="font-semibold text-text">Adaptive Learning</h3>
+              <p className="text-xs text-text-muted mt-0.5">
+                The model retrains automatically once enough user feedback accumulates.
+              </p>
+            </div>
+            {retrainStatus?.ready_to_retrain && (
+              <Badge tone="warning">Retrain due</Badge>
+            )}
+          </div>
+          <div className="px-5 py-5 space-y-4">
+            {!retrainStatus ? (
+              <div className="space-y-2">
+                {[1, 2, 3].map((i) => <Skeleton key={i} className="h-8 rounded-lg" />)}
+              </div>
+            ) : (
+              <>
+                {/* Progress toward retrain threshold */}
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-xs font-semibold text-text-secondary">
+                      Feedback collected since last retrain
+                    </span>
+                    <span className="text-xs font-bold tabular-nums text-text">
+                      {retrainStatus.labels_since_last_retrain} / {retrainStatus.retrain_threshold}
+                    </span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-bg-elevated border border-border overflow-hidden">
+                    <motion.div
+                      initial={{ width: 0 }}
+                      animate={{
+                        width: `${Math.min(100, (retrainStatus.labels_since_last_retrain / retrainStatus.retrain_threshold) * 100)}%`,
+                      }}
+                      transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+                      className={`h-full rounded-full ${retrainStatus.ready_to_retrain ? "bg-warning" : "bg-primary"}`}
+                    />
+                  </div>
+                  <p className="mt-1 text-[11px] text-text-muted">
+                    Every time a user responds to a fraud alert (&ldquo;it was me&rdquo; or &ldquo;report fraud&rdquo;),
+                    a labeled training sample is added. When {retrainStatus.retrain_threshold} new
+                    samples accumulate, the model retrains itself automatically.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div className="rounded-lg border border-border bg-bg-elevated/40 px-3 py-2.5">
+                    <div className="text-text-muted font-semibold uppercase tracking-wider text-[10px]">Total labeled</div>
+                    <div className="text-lg font-bold tabular-nums text-text mt-0.5">{retrainStatus.total_labeled_alerts}</div>
+                    <div className="text-[10px] text-text-muted">feedback responses received</div>
+                  </div>
+                  <div className="rounded-lg border border-border bg-bg-elevated/40 px-3 py-2.5">
+                    <div className="text-text-muted font-semibold uppercase tracking-wider text-[10px]">Model version</div>
+                    <div className="text-lg font-bold tabular-nums text-text mt-0.5">v{retrainStatus.current_version}</div>
+                    <div className="text-[10px] text-text-muted">
+                      {retrainStatus.last_retrain_at
+                        ? `Last: ${new Date(retrainStatus.last_retrain_at).toLocaleDateString()}`
+                        : "Never retrained"}
+                    </div>
+                  </div>
+                </div>
+
+                <motion.button
+                  onClick={handleRetrain}
+                  disabled={retraining}
+                  whileHover={{ scale: retraining ? 1 : 1.01 }}
+                  whileTap={{ scale: 0.99 }}
+                  className="w-full h-10 rounded-lg bg-ai text-[#0B1220] font-semibold text-sm hover:opacity-90 disabled:opacity-50 transition flex items-center justify-center gap-2"
+                >
+                  {retraining && (
+                    <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24" fill="none">
+                      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2" opacity="0.25" />
+                      <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                    </svg>
+                  )}
+                  {retraining ? "Queuing retrain…" : "Retrain model now"}
+                </motion.button>
+
+                {retrainMsg && (
+                  <p className="text-xs text-success">{retrainMsg}</p>
+                )}
+              </>
+            )}
+          </div>
+        </MotionCard>
+
+        {/* ── ML Feature Importances ────────────────────────────────────── */}
+        <MotionCard index={6} interactive={false}>
+          <div className="px-5 py-4 border-b border-border">
+            <h3 className="font-semibold text-text">What the ML Model Looks At</h3>
+            <p className="text-xs text-text-muted mt-0.5">
+              The 8 factors the Gradient Boosting model uses to assess fraud risk,
+              ranked by how much each one influences the decision.
+            </p>
+          </div>
+          <div className="px-5 py-4 space-y-3">
+            {!mlFeatures || mlFeatures.features.length === 0 ? (
+              <div className="rounded-lg border border-border bg-bg-elevated/40 px-4 py-6 text-center">
+                <p className="text-sm text-text-muted">
+                  {mlFeatures?.model_loaded === false
+                    ? "No trained model loaded. Run the seed-and-train script or trigger a retrain."
+                    : "Loading feature importances…"}
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="rounded-lg border border-border bg-bg-elevated/30 px-3 py-2 text-xs text-text-muted">
+                  Blend: <span className="text-text font-semibold">60% rule signals</span> +{" "}
+                  <span className="text-text font-semibold">40% ML probability</span> → final risk score
+                </div>
+                {mlFeatures.features.map((f, i) => (
+                  <motion.div
+                    key={f.name}
+                    initial={{ opacity: 0, x: -6 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ delay: i * 0.04, duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                    className="space-y-1"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-semibold text-text">{f.label}</span>
+                      <span className="text-xs font-bold tabular-nums text-primary">{f.importance_pct}%</span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-bg-elevated border border-border overflow-hidden">
+                      <motion.div
+                        initial={{ width: 0 }}
+                        animate={{ width: `${f.importance_pct}%` }}
+                        transition={{ delay: 0.1 + i * 0.04, duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+                        className="h-full rounded-full bg-primary"
+                      />
+                    </div>
+                    <p className="text-[11px] text-text-muted">{f.description}</p>
+                  </motion.div>
+                ))}
+              </>
+            )}
+          </div>
+        </MotionCard>
+      </div>
 
       {/* Performance + explainer */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-4">

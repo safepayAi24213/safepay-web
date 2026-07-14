@@ -95,7 +95,14 @@ export default function ApprovalsPage() {
       ) : (
         <div className="flex flex-col gap-3">
           {items.map((u, i) => {
-            const idDoc = fileUrl(u.id_document_url);
+            const idFront = fileUrl(u.id_document_url);
+            const idBack = fileUrl(u.id_document_back_url);
+            const idTypeLabel =
+              u.id_type === "national_id"
+                ? "National ID"
+                : u.id_type === "passport"
+                  ? "Passport"
+                  : u.id_type ?? null;
             const busy = busyId === u.id;
             return (
               <MotionCard key={u.id} index={i} interactive={false} className="p-4">
@@ -106,20 +113,43 @@ export default function ApprovalsPage() {
                   <div className="flex-1 min-w-0">
                     <div className="font-bold text-text">{u.full_name}</div>
                     <div className="text-sm text-text-secondary truncate">
-                      {u.phone ?? "—"} · {u.email}
+                      {u.phone ?? "—"}
+                      {u.email ? ` · ${u.email}` : ""}
                     </div>
+                    {(idTypeLabel || u.national_id) && (
+                      <div className="text-sm text-text mt-1">
+                        {idTypeLabel ?? "ID"}
+                        {u.national_id ? (
+                          <span className="font-mono text-text-secondary"> · {u.national_id}</span>
+                        ) : null}
+                      </div>
+                    )}
                     <div className="text-xs text-text-muted mt-1">
                       Registered {new Date(u.created_at).toLocaleString("en-GB")}
                     </div>
-                    {idDoc ? (
-                      <a
-                        href={idDoc}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
-                      >
-                        View ID document →
-                      </a>
+                    {idFront || idBack ? (
+                      <div className="mt-2 flex flex-wrap items-center gap-3">
+                        {idFront && (
+                          <a
+                            href={idFront}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                          >
+                            View ID front →
+                          </a>
+                        )}
+                        {idBack && (
+                          <a
+                            href={idBack}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                          >
+                            View ID back →
+                          </a>
+                        )}
+                      </div>
                     ) : (
                       <div className="mt-2 text-xs text-text-muted">No ID document uploaded</div>
                     )}

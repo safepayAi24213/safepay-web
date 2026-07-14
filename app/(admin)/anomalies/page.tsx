@@ -330,7 +330,8 @@ function AnomalyRow({
   const score = parseFloat(alert.score);
   const safeScore = Number.isFinite(score) ? Math.max(0, Math.min(100, score)) : 0;
   const sev = severityColor(safeScore);
-  const confidence = Math.round(parseFloat(alert.confidence) * 100);
+  const confRaw = parseFloat(alert.confidence);
+  const confidence = Math.round(confRaw > 1 ? confRaw : confRaw * 100);
   const alreadyResolved =
     alert.status === "confirmed" || alert.status === "reported";
 

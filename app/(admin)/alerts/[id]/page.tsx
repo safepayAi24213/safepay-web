@@ -87,7 +87,8 @@ export default function AlertCaseFilePage() {
   }
 
   const { alert, subscriber, transaction, recent_transactions, prior_alerts } = data;
-  const confidencePct = Math.round(parseFloat(alert.confidence) * 100);
+  const confRaw = parseFloat(alert.confidence);
+  const confidencePct = Math.round(confRaw > 1 ? confRaw : confRaw * 100);
   const score = Math.round(parseFloat(alert.score));
   const resolved = alert.status !== "pending" && alert.status !== "auto_blocked";
   const maxWeight = Math.max(1, ...alert.signals.map((s) => Math.abs(s.weight)));
@@ -117,7 +118,7 @@ export default function AlertCaseFilePage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-3">
         {/* ── Main column ── */}
         <div className="space-y-5 lg:col-span-2">
           {/* Triggering transaction */}
@@ -232,25 +233,17 @@ export default function AlertCaseFilePage() {
             )}
           </MotionCard>
 
-          {/* Communication threads */}
-          <MotionCard index={4} interactive={false} className="p-5">
-            <SectionTitle>Customer-service communication</SectionTitle>
-            <EmptyState
-              title="No linked conversations"
-              description="Messages between this subscriber and customer support will appear here once the support inbox is connected."
-            />
-          </MotionCard>
         </div>
 
         {/* ── Sidebar ── */}
-        <div className="space-y-5">
+        <div className="space-y-5 lg:sticky lg:top-6 lg:self-start">
           {/* Subscriber */}
           <MotionCard index={0} interactive={false} className="p-5">
             <SectionTitle>Subscriber</SectionTitle>
             <div className="mt-3">
               <div className="text-base font-semibold text-text">{subscriber.full_name}</div>
-              <div className="text-sm text-text-secondary">{subscriber.email}</div>
-              {subscriber.phone && <div className="text-sm text-text-muted">{subscriber.phone}</div>}
+              {subscriber.phone && <div className="text-sm text-text-secondary">{subscriber.phone}</div>}
+              {subscriber.email && <div className="text-sm text-text-muted">{subscriber.email}</div>}
               <div className="mt-2 flex flex-wrap gap-1.5">
                 <Badge tone={subscriber.is_active ? "success" : "danger"}>
                   {subscriber.is_active ? "Active" : "Frozen"}

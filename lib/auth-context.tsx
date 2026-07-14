@@ -50,6 +50,8 @@ type AuthState = {
   /** Promote token + record MFA verification (called by /2fa page on success) */
   applyMfa: (tok: { access_token: string }, enrolled: boolean) => void;
   signOut: () => void;
+  updateUser: (u: UserDTO) => void;
+  disableMfa: () => void;
 };
 
 const AuthCtx = createContext<AuthState>({
@@ -62,6 +64,8 @@ const AuthCtx = createContext<AuthState>({
   },
   applyMfa: () => {},
   signOut: () => {},
+  updateUser: () => {},
+  disableMfa: () => {},
 });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -133,6 +137,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     writeMfaEnrolled(enrolled);
   }, []);
 
+  const updateUser = useCallback((u: UserDTO) => {
+    setUser(u);
+  }, []);
+
+  const disableMfa = useCallback(() => {
+    setMfaEnrolled(false);
+    writeMfaEnrolled(false);
+  }, []);
+
   const signOut = useCallback(() => {
     setToken(null);
     setUser(null);
@@ -143,8 +156,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [router]);
 
   const value = useMemo<AuthState>(
-    () => ({ user, loading, mfaVerified, mfaEnrolled, login, applyMfa, signOut }),
-    [user, loading, mfaVerified, mfaEnrolled, login, applyMfa, signOut],
+    () => ({ user, loading, mfaVerified, mfaEnrolled, login, applyMfa, signOut, updateUser, disableMfa }),
+    [user, loading, mfaVerified, mfaEnrolled, login, applyMfa, signOut, updateUser, disableMfa],
   );
 
   return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>;

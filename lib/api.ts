@@ -4,7 +4,7 @@
  */
 
 export const API_BASE_URL =
-  (process.env.NEXT_PUBLIC_API_URL as string | undefined) ?? "http://localhost:8000";
+  (process.env.NEXT_PUBLIC_API_URL as string | undefined) ?? "http://127.0.0.1:8000";
 
 const TOKEN_KEY = "safepay.admin.token";
 
@@ -90,7 +90,7 @@ export type UserRole = "user" | "analyst" | "admin" | "compliance" | string;
 
 export type UserDTO = {
   id: string;
-  email: string;
+  email: string | null;
   full_name: string;
   phone: string | null;
   role: UserRole;
@@ -104,6 +104,7 @@ export type UserDTO = {
   is_active: boolean;
   is_verified: boolean;
   is_super_admin: boolean;
+  mfa_enrolled?: boolean;
   avatar_url?: string | null;
   created_at: string;
 };
@@ -125,6 +126,15 @@ export type TotpSetupDTO = {
   qr_svg: string;
   account: string;
   issuer: string;
+};
+
+export type NotificationPrefsDTO = {
+  push_enabled: boolean;
+  sms_enabled: boolean;
+  email_enabled: boolean;
+  txn_alerts: boolean;
+  fraud_alerts: boolean;
+  marketing: boolean;
 };
 
 export type TotpVerifyDTO = {
@@ -160,6 +170,38 @@ export type OverviewResponse = {
 
 export type AdminUser = UserDTO;
 
+export type StatementTxn = {
+  id: string;
+  reference: string;
+  created_at: string;
+  kind: string;
+  recipient_name: string;
+  recipient_phone: string;
+  source: string;
+  amount: string;
+  fee: string;
+  total: string;
+  status: string;
+  direction: "in" | "out";
+  counterparty: string;
+};
+
+export type UserStatement = {
+  subscriber: {
+    id: string;
+    full_name: string;
+    phone: string | null;
+    registration_status: string;
+    is_verified: boolean;
+    national_id: string | null;
+    member_since: string;
+  };
+  start: string;
+  end: string;
+  transactions: StatementTxn[];
+  summary: { count: number; total_in: string; total_out: string; total_fees: string; net: string };
+};
+
 export type RoleDTO = {
   id: string;
   name: string;
@@ -189,6 +231,8 @@ export type AdminAlert = {
   id: string;
   user_id: string;
   user_email: string | null;
+  user_name: string | null;
+  user_phone: string | null;
   transaction_id: string | null;
   level: "low" | "medium" | "high" | "blocked";
   score: string;
@@ -206,7 +250,7 @@ export type AdminAlertDetail = AdminAlert & { signals: AlertSignal[] };
 export type CaseSubscriber = {
   id: string;
   full_name: string;
-  email: string;
+  email: string | null;
   phone: string | null;
   is_active: boolean;
   is_verified: boolean;
@@ -328,10 +372,58 @@ export const auth = {
   totpReset() {
     return request<TotpSetupDTO>("/api/v1/auth/totp/reset", { method: "POST" });
   },
+  totpDisable() {
+    return request<{ changed: boolean }>("/api/v1/auth/totp/disable", { method: "POST" });
+  },
   changePassword(current_password: string, new_password: string) {
     return request<{ changed: boolean }>("/api/v1/auth/change-password", {
       method: "POST",
       body: { current_password, new_password },
+    });
+  },
+  updateMe(fullName: string, phone: string | null) {
+    return request<UserDTO>("/api/v1/users/me", {
+      method: "PATCH",
+      body: { full_name: fullName, phone },
+    });
+  },
+  getNotifications() {
+    return request<NotificationPrefsDTO>("/api/v1/users/me/notifications");
+  },
+  updateNotifications(payload: Partial<NotificationPrefsDTO>) {
+    return request<NotificationPrefsDTO>("/api/v1/users/me/notifications", {
+      method: "PUT",
+      body: payload,
+    });
+  },
+  uploadAvatar(file: File) {
+    const formData = new FormData();
+    formData.append("file", file);
+    const token = getToken();
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return fetch(`${API_BASE_URL}/api/v1/users/me/avatar`, {
+      method: "POST",
+      headers,
+      body: formData,
+    }).then(async (res) => {
+      if (!res.ok) {
+        const txt = await res.text();
+        let msg = `Upload failed (${res.status})`;
+        try {
+          const parsed = JSON.parse(txt);
+          if (parsed && typeof parsed === "object" && "detail" in parsed) {
+            msg = parsed.detail;
+          }
+        } catch {}
+        throw new Error(msg);
+      }
+      return res.json() as Promise<UserDTO>;
+    });
+  },
+  deleteAvatar() {
+    return request<UserDTO>("/api/v1/users/me/avatar", {
+      method: "DELETE",
     });
   },
   // ── Self-service security panel data ────────────────────────────────
@@ -443,26 +535,73 @@ export type GeoPoint = {
 };
 export type GeoResponse = { points: GeoPoint[]; total: number };
 
+export type PeriodSummary = {
+  start: string;
+  end: string;
+  transactions: number;
+  volume: string;
+  alerts: number;
+  high_risk: number;
+  new_users: number;
+  flagged_rate: number;
+  risk_dist: Record<string, number>;
+  alerts_by_level: Record<string, number>;
+  source_mix: { source: string; volume: string }[];
+};
+
+export type PeriodSeries = {
+  bucket: "hour" | "day";
+  points: { bucket: string; transactions: number; alerts: number; volume: string }[];
+};
+
 export const admin = {
   overview: () => request<OverviewResponse>("/api/v1/admin/overview"),
 
-  geo: () => request<GeoResponse>("/api/v1/admin/analytics/geo"),
+  geo: (startISO?: string, endISO?: string) => {
+    const qs = new URLSearchParams();
+    if (startISO) qs.set("start", startISO);
+    if (endISO) qs.set("end", endISO);
+    const q = qs.toString();
+    return request<GeoResponse>(`/api/v1/admin/analytics/geo${q ? `?${q}` : ""}`);
+  },
 
-  users: (params: { q?: string; role?: UserRole; registration_status?: string; limit?: number; offset?: number } = {}) => {
+  periodSummary: (startISO: string, endISO: string) =>
+    request<PeriodSummary>(
+      `/api/v1/admin/analytics/period-summary?start=${encodeURIComponent(startISO)}&end=${encodeURIComponent(endISO)}`,
+    ),
+
+  periodSeries: (startISO: string, endISO: string, bucket: "hour" | "day") =>
+    request<PeriodSeries>(
+      `/api/v1/admin/analytics/period-series?start=${encodeURIComponent(startISO)}&end=${encodeURIComponent(endISO)}&bucket=${bucket}`,
+    ),
+
+  users: (params: { q?: string; role?: UserRole; registration_status?: string; is_active?: boolean; is_verified?: boolean; sort?: string; order?: string; limit?: number; offset?: number } = {}) => {
     const qs = new URLSearchParams();
     if (params.q) qs.set("q", params.q);
     if (params.role) qs.set("role", params.role);
     if (params.registration_status) qs.set("registration_status", params.registration_status);
+    if (params.is_active !== undefined) qs.set("is_active", String(params.is_active));
+    if (params.is_verified !== undefined) qs.set("is_verified", String(params.is_verified));
+    if (params.sort) qs.set("sort", params.sort);
+    if (params.order) qs.set("order", params.order);
     if (params.limit) qs.set("limit", String(params.limit));
     if (params.offset) qs.set("offset", String(params.offset));
     const q = qs.toString();
     return request<Listed<AdminUser>>(`/api/v1/admin/users${q ? `?${q}` : ""}`);
   },
 
+  user: (id: string) => request<AdminUser>(`/api/v1/admin/users/${id}`),
+
+  userStatement: (id: string, startISO: string, endISO: string) =>
+    request<UserStatement>(
+      `/api/v1/admin/users/${id}/statement?start=${encodeURIComponent(startISO)}&end=${encodeURIComponent(endISO)}`,
+    ),
+
   createUser: (input: {
     email: string;
     full_name: string;
     phone?: string;
+    national_id?: string;
     password: string;
     role: UserRole;
   }) =>
@@ -498,6 +637,8 @@ export const admin = {
       status?: string;
       level?: string;
       mine?: boolean;
+      start?: string;
+      end?: string;
       limit?: number;
       offset?: number;
     } = {},
@@ -569,6 +710,17 @@ export const admin = {
       body: payload,
     }),
 
+  updateRole: (roleId: string, payload: { name: string; description?: string; permissions: string[] }) =>
+    request<RoleDTO>(`/api/v1/admin/roles/${roleId}`, {
+      method: "PUT",
+      body: payload,
+    }),
+
+  deleteRole: (roleId: string) =>
+    request<{ success: boolean; message: string }>(`/api/v1/admin/roles/${roleId}`, {
+      method: "DELETE",
+    }),
+
   listPermissions: () => request<string[]>("/api/v1/admin/permissions"),
 };
 
@@ -596,6 +748,7 @@ export { profiles } from "@/lib/profiles-api";
 export { anomalies } from "@/lib/anomalies-api";
 export { riskengine } from "@/lib/risk-engine-api";
 export { operations } from "@/lib/operations-api";
+export type { OperationsHealth, ThroughputPoint, PingResult } from "@/lib/operations-api";
 export { feedback } from "@/lib/feedback-api";
 export { rules } from "@/lib/rules-api";
 export { security } from "@/lib/security-api";

@@ -165,11 +165,14 @@ export default function FeedbackPage() {
       align: "right",
       numeric: true,
       width: "70px",
-      render: (a) => (
-        <span className="font-mono text-text-secondary">
-          {Math.round(parseFloat(a.confidence) * 100)}%
-        </span>
-      ),
+      render: (a) => {
+        const c = parseFloat(a.confidence);
+        return (
+          <span className="font-mono text-text-secondary">
+            {Math.round(c > 1 ? c : c * 100)}%
+          </span>
+        );
+      },
     },
     {
       key: "when",

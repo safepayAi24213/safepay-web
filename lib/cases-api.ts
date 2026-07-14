@@ -75,6 +75,11 @@ export const cases = {
     status?: CaseStatus;
     priority?: CasePriority;
     assigned_to_me?: boolean;
+    assignee?: string;
+    date_basis?: "opened" | "updated" | "closed";
+    start?: string;
+    end?: string;
+    sort?: "newest" | "oldest" | "priority" | "updated";
     q?: string;
     limit?: number;
     offset?: number;

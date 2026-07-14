@@ -7,7 +7,7 @@
  */
 
 const API_BASE_URL =
-  (process.env.NEXT_PUBLIC_API_URL as string | undefined) ?? "http://localhost:8000";
+  (process.env.NEXT_PUBLIC_API_URL as string | undefined) ?? "http://127.0.0.1:8000";
 
 const TOKEN_KEY = "safepay.admin.token";
 
@@ -109,6 +109,32 @@ export type RiskPerformanceDTO = {
 
 export type MlStatusDTO = { loaded: boolean };
 
+export type MlFeature = {
+  name: string;
+  label: string;
+  description: string;
+  importance: number;
+  importance_pct: number;
+};
+
+export type MlFeaturesDTO = {
+  model_loaded: boolean;
+  model_type: string;
+  total_features: number;
+  blend_rule_weight: number;
+  blend_ml_weight: number;
+  features: MlFeature[];
+};
+
+export type RetrainStatusDTO = {
+  total_labeled_alerts: number;
+  labels_since_last_retrain: number;
+  retrain_threshold: number;
+  last_retrain_at: string | null;
+  current_version: number;
+  ready_to_retrain: boolean;
+};
+
 // ─── Endpoints ───────────────────────────────────────────────────────────
 
 export const riskengine = {
@@ -123,4 +149,9 @@ export const riskengine = {
   mlStatus: () => request<MlStatusDTO>("/api/v1/risk/ml/status"),
   mlReload: () =>
     request<MlStatusDTO>("/api/v1/risk/ml/reload", { method: "POST" }),
+  mlFeatures: () => request<MlFeaturesDTO>("/api/v1/risk/ml/features"),
+  mlRetrainStatus: () =>
+    request<RetrainStatusDTO>("/api/v1/risk/ml/retrain-status"),
+  mlRetrain: () =>
+    request<{ status: string }>("/api/v1/risk/ml/retrain", { method: "POST" }),
 };

@@ -109,6 +109,27 @@ export default function ProfilesPage() {
 
   const pickerRef = useRef<HTMLDivElement | null>(null);
 
+  // Deep-link: /profiles?user=<id> preselects the subscriber (e.g. from the
+  // "View full profile" link on the subscriber page).
+  useEffect(() => {
+    const uid = new URLSearchParams(window.location.search).get("user");
+    if (!uid) return;
+    let cancelled = false;
+    admin
+      .user(uid)
+      .then((u) => {
+        if (cancelled) return;
+        setSelectedUser(u);
+        setSearch(u.full_name);
+      })
+      .catch(() => {
+        /* ignore — falls back to manual search */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Debounce the search input
   useEffect(() => {
     const id = setTimeout(() => {

@@ -133,6 +133,12 @@ export default function RulesPage() {
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [creating, setCreating] = useState(false);
 
+  // Table filters
+  const [q, setQ] = useState("");
+  const [catFilter, setCatFilter] = useState<RuleCategory | "">("");
+  const [actionFilter, setActionFilter] = useState<RuleAction | "">("");
+  const [statusFilter, setStatusFilter] = useState<"" | "active" | "paused">("");
+
   const [sandboxId, setSandboxId] = useState<string | null>(null);
   const [sandboxAmount, setSandboxAmount] = useState<string>("75000");
   const [sandboxKind, setSandboxKind] = useState<"send" | "bill">("send");
@@ -172,6 +178,19 @@ export default function RulesPage() {
     () => items.filter((r) => r.action === "flag").length,
     [items],
   );
+
+  const visibleRules = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return items.filter(
+      (r) =>
+        (!needle || r.name.toLowerCase().includes(needle) || r.expression.toLowerCase().includes(needle)) &&
+        (!catFilter || r.category === catFilter) &&
+        (!actionFilter || r.action === actionFilter) &&
+        (!statusFilter || (statusFilter === "active" ? r.is_active : !r.is_active)),
+    );
+  }, [items, q, catFilter, actionFilter, statusFilter]);
+
+  const filtersActive = Boolean(q || catFilter || actionFilter || statusFilter);
 
   const sandboxCtx: SandboxContext = useMemo(
     () => ({
@@ -592,37 +611,99 @@ export default function RulesPage() {
       </AnimatePresence>
 
       <MotionCard index={4} interactive={false}>
-        <div className="px-5 py-4 border-b border-border">
-          <h3 className="font-semibold text-text">Detection rules</h3>
-          <p className="text-xs text-text-muted mt-0.5">
-            Rules execute in priority order. Click Test to evaluate a rule against a hypothetical transaction.
-          </p>
+        <div className="flex flex-col gap-3 px-5 py-4 border-b border-border">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="font-semibold text-text">Detection rules</h3>
+              <p className="text-xs text-text-muted mt-0.5">
+                Rules execute in priority order. Click Test to evaluate a rule against a hypothetical transaction.
+              </p>
+            </div>
+            {filtersActive && (
+              <span className="text-xs text-text-muted">
+                Showing <span className="font-semibold text-text">{visibleRules.length}</span> of {items.length}
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search name or expression…"
+              className="h-9 min-w-[200px] flex-1 rounded-lg border border-border bg-bg-elevated px-3 text-sm text-text outline-none placeholder:text-text-muted focus:border-primary focus:ring-2 focus:ring-primary/30 transition"
+            />
+            <FilterPills
+              label="Category"
+              value={catFilter}
+              onChange={(v) => setCatFilter(v as RuleCategory | "")}
+              options={["", ...CATEGORIES.map((c) => c.value)]}
+            />
+            <FilterPills
+              label="Action"
+              value={actionFilter}
+              onChange={(v) => setActionFilter(v as RuleAction | "")}
+              options={["", ...ACTIONS]}
+            />
+            <FilterPills
+              label="Status"
+              value={statusFilter}
+              onChange={(v) => setStatusFilter(v as "" | "active" | "paused")}
+              options={["", "active", "paused"]}
+            />
+            {filtersActive && (
+              <button
+                onClick={() => {
+                  setQ("");
+                  setCatFilter("");
+                  setActionFilter("");
+                  setStatusFilter("");
+                }}
+                className="text-xs font-semibold text-primary hover:underline"
+              >
+                Clear
+              </button>
+            )}
+          </div>
         </div>
         <DataTable
-          rows={items}
+          rows={visibleRules}
           columns={columns}
           rowKey={(r) => r.id}
           loading={loading && items.length === 0}
           empty={
-            <EmptyState
-              icon={
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5">
-                  <path d="M9 11l3 3L22 4" />
-                  <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-                </svg>
-              }
-              title="No detection rules yet"
-              description='Start with "New rule" — try amount &gt; 100000 and kind == "send" to flag big sends.'
-              action={
-                <button
-                  type="button"
-                  onClick={() => setShowCreate(true)}
-                  className="h-9 px-4 rounded-lg bg-primary text-[#0B1220] text-xs font-semibold hover:opacity-90 transition"
-                >
-                  Create your first rule
-                </button>
-              }
-            />
+            filtersActive ? (
+              <EmptyState
+                icon={
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5">
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="m21 21-4.3-4.3" />
+                  </svg>
+                }
+                title="No rules match"
+                description="Try clearing the search or filters."
+              />
+            ) : (
+              <EmptyState
+                icon={
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5">
+                    <path d="M9 11l3 3L22 4" />
+                    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+                  </svg>
+                }
+                title="No detection rules yet"
+                description='Start with "New rule" — try amount &gt; 100000 and kind == "send" to flag big sends.'
+                action={
+                  <button
+                    type="button"
+                    onClick={() => setShowCreate(true)}
+                    className="h-9 px-4 rounded-lg bg-primary text-[#0B1220] text-xs font-semibold hover:opacity-90 transition"
+                  >
+                    Create your first rule
+                  </button>
+                }
+              />
+            )
           }
         />
       </MotionCard>
@@ -799,5 +880,39 @@ function Field({
       </span>
       {children}
     </label>
+  );
+}
+
+function FilterPills({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  options: readonly string[];
+}) {
+  return (
+    <div className="flex items-center gap-1.5">
+      <span className="text-[10px] font-bold uppercase tracking-wider text-text-muted">{label}</span>
+      <div className="flex items-center gap-1 rounded-lg border border-border bg-bg-elevated p-1">
+        {options.map((o) => {
+          const active = value === o;
+          return (
+            <button
+              key={o || "all"}
+              onClick={() => onChange(o)}
+              className={`rounded-md px-2.5 py-1 text-xs font-semibold capitalize transition ${
+                active ? "bg-primary text-[#0B1220]" : "text-text-secondary hover:text-text"
+              }`}
+            >
+              {o === "" ? "all" : o}
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }

@@ -7,7 +7,7 @@
  */
 
 const API_BASE_URL =
-  (process.env.NEXT_PUBLIC_API_URL as string | undefined) ?? "http://localhost:8000";
+  (process.env.NEXT_PUBLIC_API_URL as string | undefined) ?? "http://127.0.0.1:8000";
 
 const TOKEN_KEY = "safepay.admin.token";
 

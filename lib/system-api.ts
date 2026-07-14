@@ -1,4 +1,12 @@
-import { getToken, API_BASE_URL } from "@/lib/api";
+const API_BASE_URL =
+  (process.env.NEXT_PUBLIC_API_URL as string | undefined) ?? "http://127.0.0.1:8000";
+
+const TOKEN_KEY = "safepay.admin.token";
+
+function getToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.localStorage.getItem(TOKEN_KEY);
+}
 
 export type SystemInfo = {
   app_name: string;

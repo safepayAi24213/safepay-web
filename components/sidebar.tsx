@@ -2,21 +2,28 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-import { API_BASE_URL, type UserRole } from "@/lib/api";
+import { admin, cases, type UserRole } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { type GroupKey, visibleTabs } from "@/lib/nav-config";
+import { canAccess, landingFor, type GroupKey, visibleTabs } from "@/lib/nav-config";
+
+type Section = "MONITOR" | "INSIGHTS" | "MANAGE" | "ACCOUNT";
 
 type NavItem = {
   href: string;
   label: string;
   icon: React.ReactNode;
+  section: Section;
   /** Roles that can see this item (used for standalone items without a group). */
   roles: UserRole[];
   /** If set, this is a "hub" that opens to a page with these sub-tabs. */
   group?: GroupKey;
+  /** Optional key for a live count badge. */
+  badge?: "alerts" | "cases";
 };
+
+const SECTIONS: Section[] = ["MONITOR", "INSIGHTS", "MANAGE", "ACCOUNT"];
 
 const A: UserRole = "analyst";
 const D: UserRole = "admin";
@@ -25,155 +32,141 @@ const C: UserRole = "compliance";
 // Consolidated, single flat list. Group hubs (Alerts, Cases, Subscribers, Risk,
 // Admin) open to a page that shows their sub-tabs — see lib/nav-config.ts.
 const NAV: NavItem[] = [
-  { href: "/dashboard", label: "Dashboard", icon: <DashIcon />, roles: [A, D, C] },
-  { href: "/alerts", label: "Alerts", icon: <BellIcon />, roles: [A, D, C], group: "alerts" },
-  { href: "/cases", label: "Cases", icon: <FolderIcon />, roles: [A, D, C], group: "cases" },
-  { href: "/users", label: "Subscribers", icon: <SearchIcon />, roles: [A, D, C], group: "subscribers" },
-  { href: "/risk-engine", label: "Risk", icon: <ModelIcon />, roles: [D], group: "risk" },
-  { href: "/analytics", label: "Analytics", icon: <ChartIcon />, roles: [D, C] },
-  { href: "/reports", label: "Reports", icon: <ReportIcon />, roles: [A, D, C] },
-  { href: "/admin-users", label: "Admin", icon: <SettingsIcon />, roles: [A, D, C], group: "admin" },
-  { href: "/my-performance", label: "My Performance", icon: <TrophyIcon />, roles: [A, D] },
-  { href: "/profile", label: "Profile & Password", icon: <ProfileIcon />, roles: [A, D, C] },
+  { href: "/dashboard", label: "Dashboard", icon: <DashIcon />, section: "MONITOR", roles: [A, D] },
+  { href: "/alerts", label: "Alerts", icon: <BellIcon />, section: "MONITOR", roles: [A, D, C], group: "alerts", badge: "alerts" },
+  { href: "/cases", label: "Cases", icon: <FolderIcon />, section: "MONITOR", roles: [A, D, C], group: "cases", badge: "cases" },
+  { href: "/users", label: "Subscribers", icon: <SearchIcon />, section: "MONITOR", roles: [A, D, C], group: "subscribers" },
+  { href: "/analytics", label: "Analytics", icon: <ChartIcon />, section: "INSIGHTS", roles: [D] },
+  { href: "/reports", label: "Reports", icon: <ReportIcon />, section: "INSIGHTS", roles: [A, D, C] },
+  { href: "/risk-engine", label: "Risk", icon: <ModelIcon />, section: "MANAGE", roles: [D], group: "risk" },
+  { href: "/admin-users", label: "Manage Staff", icon: <UsersIcon />, section: "MANAGE", roles: [A, D, C], group: "admin" },
+  { href: "/operations", label: "System & Performance", icon: <SettingsIcon />, section: "MANAGE", roles: [D], group: "system" },
+  { href: "/my-performance", label: "My Performance", icon: <TrophyIcon />, section: "ACCOUNT", roles: [A] },
+  { href: "/profile", label: "Profile & Password", icon: <ProfileIcon />, section: "ACCOUNT", roles: [A, D, C] },
 ];
 
-type ApiStatus = "ok" | "offline" | "unknown";
-
-function useApiStatus(intervalMs: number = 12_000) {
-  const [status, setStatus] = useState<ApiStatus>("unknown");
-  const [latency, setLatency] = useState<number | null>(null);
-  const aliveRef = useRef(true);
+/** Live counts for the Alerts / Cases badges. Fails silently (e.g. compliance
+ * can't call /overview) — a missing count just hides the badge. */
+function useBadgeCounts() {
+  const [counts, setCounts] = useState<{ alerts: number; cases: number }>({ alerts: 0, cases: 0 });
 
   useEffect(() => {
-    aliveRef.current = true;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-
-    const ping = async () => {
-      const started = performance.now();
-      try {
-        const ac = new AbortController();
-        const timeout = setTimeout(() => ac.abort(), 4000);
-        const res = await fetch(`${API_BASE_URL}/health`, {
-          method: "GET",
-          cache: "no-store",
-          signal: ac.signal,
-        });
-        clearTimeout(timeout);
-        if (!aliveRef.current) return;
-        const elapsed = Math.round(performance.now() - started);
-        setLatency(elapsed);
-        setStatus(res.ok ? "ok" : "offline");
-      } catch {
-        if (!aliveRef.current) return;
-        setLatency(null);
-        setStatus("offline");
-      } finally {
-        if (aliveRef.current) {
-          timer = setTimeout(ping, intervalMs);
-        }
-      }
-    };
-
-    void ping();
+    let alive = true;
+    admin
+      .overview()
+      .then((r) => alive && setCounts((c) => ({ ...c, alerts: r.kpis.alerts_pending })))
+      .catch(() => {});
+    cases
+      .list({ limit: 1 })
+      .then((r) => {
+        if (!alive) return;
+        const bs = r.by_status;
+        const active = (bs.open ?? 0) + (bs.under_review ?? 0) + (bs.escalated ?? 0);
+        setCounts((c) => ({ ...c, cases: active }));
+      })
+      .catch(() => {});
     return () => {
-      aliveRef.current = false;
-      if (timer) clearTimeout(timer);
+      alive = false;
     };
-  }, [intervalMs]);
+  }, []);
 
-  return { status, latency };
+  return counts;
 }
 
 export function Sidebar() {
   const pathname = usePathname();
   const { user, signOut } = useAuth();
-  const { status, latency } = useApiStatus();
+  const badgeCounts = useBadgeCounts();
 
   // Filter nav items by current user role. If role is null (e.g. before
   // hydration) we show admin-only as a sensible default.
   const role = (user?.role ?? "admin") as UserRole;
-  // A hub is visible if the role can see at least one of its sub-tabs;
-  // a standalone item is visible if the role is in its `roles`.
+  // A hub is visible if the role can see at least one of its sub-tabs; a
+  // standalone item is visible if the role may actually open its route.
+  // Visibility is derived from ROUTE_ROLES (the same map the layout guard
+  // uses), so a link can never be shown for a page the guard would bounce.
   const visibleNav = useMemo(() => {
     return NAV.filter((it) =>
-      it.group ? visibleTabs(it.group, role).length > 0 : it.roles.includes(role),
+      it.group ? visibleTabs(it.group, role).length > 0 : canAccess(role, it.href),
     );
   }, [role]);
 
   return (
-    <aside className="hidden lg:flex sticky top-0 h-screen w-64 shrink-0 flex-col border-r border-border bg-bg-elevated/60 backdrop-blur z-30">
+    <aside className="hidden lg:flex sticky top-0 h-screen w-64 shrink-0 flex-col border-r border-border bg-bg-elevated/60 backdrop-blur z-30 font-ui">
       <div className="px-5 py-5 border-b border-border">
-        <Link href="/dashboard" className="flex items-center gap-2">
-          <div className="grid h-9 w-9 place-items-center rounded-lg bg-primary-soft border border-primary/30">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-              <path
-                d="M12 2L4 5v7c0 5 3.5 9.4 8 10 4.5-.6 8-5 8-10V5l-8-3z"
-                stroke="#06B6D4"
-                strokeWidth="2"
-                strokeLinejoin="round"
-                fill="rgba(6,182,212,0.2)"
-              />
-              <path
-                d="M8.5 12l2.5 2.5L16 9"
-                stroke="#06B6D4"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </div>
-          <div className="leading-none">
-            <div className="font-bold text-text">SafePayAI</div>
-            <div className="text-[10px] font-semibold uppercase tracking-widest text-primary capitalize">
-              {role}
-            </div>
-          </div>
+        {/* Role-aware "home": compliance has no dashboard, so send each role to
+            the landing page they can actually open. */}
+        <Link href={landingFor(role)} className="flex flex-col items-start gap-1.5">
+          {/* Official logo (full-colour wordmark). */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/splashlogo.png"
+            alt="SafePayAI"
+            className="h-11 w-auto max-w-[180px] object-contain object-left select-none"
+          />
+          <span className="pl-0.5 text-[10px] font-semibold uppercase tracking-widest text-primary">
+            {role}
+          </span>
         </Link>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-3 py-4 flex flex-col gap-0.5">
-        {visibleNav.map((item) => {
-          // For hubs, route to the first sub-tab the user can see, and stay
-          // active across any of the group's sub-pages.
-          const subTabs = item.group ? visibleTabs(item.group, role) : [];
-          const href = item.group ? (subTabs[0]?.href ?? item.href) : item.href;
-          const active = item.group
-            ? subTabs.some((t) => pathname === t.href || pathname.startsWith(`${t.href}/`))
-            : pathname === item.href || pathname.startsWith(`${item.href}/`);
+      <nav className="flex-1 overflow-y-auto px-3 py-3 flex flex-col gap-1">
+        {SECTIONS.map((section) => {
+          const items = visibleNav.filter((it) => it.section === section);
+          if (items.length === 0) return null;
           return (
-            <Link
-              key={item.href}
-              href={href}
-              className={`group relative flex items-center gap-3 rounded-md pl-3 pr-3 py-1.5 text-[13px] font-medium transition-colors ${
-                active
-                  ? "bg-primary/10 text-text"
-                  : "text-text-secondary hover:bg-surface hover:text-text"
-              }`}
-            >
-              {active && (
-                <span
-                  aria-hidden
-                  className="absolute left-0 top-1.5 bottom-1.5 w-[2px] rounded-full bg-primary"
-                />
-              )}
-              <span
-                className={`grid place-items-center transition-colors ${
-                  active
-                    ? "text-primary"
-                    : "text-text-muted group-hover:text-text-secondary"
-                }`}
-              >
-                {item.icon}
-              </span>
-              {item.label}
-            </Link>
+            <div key={section} className="flex flex-col gap-1">
+              <div className="px-3 pb-1 pt-3 text-[10px] font-bold uppercase tracking-widest text-text-muted/70">
+                {section}
+              </div>
+              {items.map((item) => {
+                // For hubs, route to the first sub-tab the user can see, and stay
+                // active across any of the group's sub-pages.
+                const subTabs = item.group ? visibleTabs(item.group, role) : [];
+                const href = item.group ? (subTabs[0]?.href ?? item.href) : item.href;
+                const active = item.group
+                  ? subTabs.some((t) => pathname === t.href || pathname.startsWith(`${t.href}/`))
+                  : pathname === item.href || pathname.startsWith(`${item.href}/`);
+                const count = item.badge ? badgeCounts[item.badge] : 0;
+                return (
+                  <Link
+                    key={item.href}
+                    href={href}
+                    aria-current={active ? "page" : undefined}
+                    className={`group relative flex items-center gap-3 rounded-xl py-2 pl-3 pr-3 text-sm transition-all duration-150 ${
+                      active
+                        ? "bg-primary/10 font-semibold text-text shadow-sm ring-1 ring-inset ring-primary/20"
+                        : "font-medium text-text-secondary hover:bg-surface/70 hover:text-text"
+                    }`}
+                  >
+                    <span
+                      className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg transition-colors ${
+                        active
+                          ? "bg-primary/15 text-primary"
+                          : "text-text-muted group-hover:bg-surface group-hover:text-text-secondary"
+                      }`}
+                    >
+                      {item.icon}
+                    </span>
+                    <span className="flex-1 truncate">{item.label}</span>
+                    {count > 0 && (
+                      <span
+                        className={`grid h-5 min-w-[20px] shrink-0 place-items-center rounded-full px-1.5 text-[11px] font-bold ${
+                          active ? "bg-primary text-[#0B1220]" : "bg-primary/15 text-primary"
+                        }`}
+                      >
+                        {count > 9 ? "9+" : count}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
           );
         })}
       </nav>
 
       <div className="px-3 py-3 border-t border-border space-y-2">
-        <StatusPill status={status} latency={latency} />
-
         <div className="flex items-center gap-2.5 px-2 py-2">
           <div className="grid h-9 w-9 place-items-center rounded-full bg-secondary/30 text-secondary text-sm font-bold border border-secondary/40">
             {(user?.full_name || "?").slice(0, 1).toUpperCase()}
@@ -195,58 +188,6 @@ export function Sidebar() {
         </button>
       </div>
     </aside>
-  );
-}
-
-function StatusPill({
-  status,
-  latency,
-}: {
-  status: ApiStatus;
-  latency: number | null;
-}) {
-  const tone =
-    status === "ok"
-      ? {
-          dot: "bg-success",
-          ring: "ring-success/40",
-          text: "text-success",
-          chip: "bg-success-soft border-success/30",
-          label: "API online",
-        }
-      : status === "offline"
-        ? {
-            dot: "bg-danger",
-            ring: "ring-danger/40",
-            text: "text-danger",
-            chip: "bg-danger-soft border-danger/30",
-            label: "API offline",
-          }
-        : {
-            dot: "bg-text-muted",
-            ring: "ring-white/10",
-            text: "text-text-muted",
-            chip: "bg-surface border-border",
-            label: "Checking…",
-          };
-
-  return (
-    <div
-      className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-[11px] font-semibold ${tone.chip}`}
-    >
-      <span className="relative grid place-items-center">
-        {status === "ok" && (
-          <span
-            className={`absolute inline-flex h-2 w-2 rounded-full ${tone.dot} opacity-60 animate-ping`}
-          />
-        )}
-        <span className={`inline-block h-2 w-2 rounded-full ${tone.dot} ring-2 ${tone.ring}`} />
-      </span>
-      <span className={`uppercase tracking-wider ${tone.text}`}>{tone.label}</span>
-      <span className="ml-auto num-tabular text-text-muted">
-        {status === "ok" && latency != null ? `${latency}ms` : ""}
-      </span>
-    </div>
   );
 }
 
@@ -335,6 +276,16 @@ function SettingsIcon() {
     <svg {...baseIcon}>
       <circle cx="12" cy="12" r="3" />
       <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06A2 2 0 1 1 4.27 16.96l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06A2 2 0 1 1 7.04 4.27l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06A2 2 0 1 1 19.73 7.04l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+    </svg>
+  );
+}
+function UsersIcon() {
+  return (
+    <svg {...baseIcon}>
+      <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
     </svg>
   );
 }
