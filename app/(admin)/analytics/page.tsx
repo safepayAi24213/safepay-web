@@ -390,9 +390,9 @@ export default function AnalyticsPage() {
             <MotionCard index={4} className="lg:col-span-2 overflow-hidden">
               <div className="px-5 pt-5 pb-3 flex items-start justify-between gap-3 border-b border-border">
                 <div>
-                  <h3 className="text-base font-bold text-text">Transaction map</h3>
+                  <h3 className="text-base font-bold text-text">Sender location map</h3>
                   <p className="text-xs text-text-muted mt-0.5">
-                    Where payments happen and where fraud clusters
+                    Where senders initiated payments (device GPS) — not the recipient&apos;s location
                   </p>
                 </div>
                 <span className="text-[11px] text-text-muted num-tabular">

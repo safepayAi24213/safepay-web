@@ -119,7 +119,8 @@ export function GeoMap({ points }: { points: GeoPoint[] }) {
         });
         circle.bindPopup(`
           <div style="color:#0F172A;font-family:system-ui,-apple-system,sans-serif;padding:4px;font-size:12px;line-height:1.4;min-width:155px;">
-            <div style="font-weight:700;font-size:13px;margin-bottom:6px;border-bottom:1px solid #E2E8F0;padding-bottom:4px;">${foreign ? "🌍 Out-of-area Node" : "📍 Transaction Node"}</div>
+            <div style="font-weight:700;font-size:13px;margin-bottom:2px;border-bottom:1px solid #E2E8F0;padding-bottom:4px;">${foreign ? "🌍 Sending location (out of area)" : "📍 Sending location"}</div>
+            <div style="color:#94A3B8;font-size:9px;margin-bottom:6px;">Where senders started these payments</div>
             <div style="margin-bottom:2px;">Transactions: <b style="float:right;margin-left:8px;">${p.count}</b></div>
             <div style="margin-bottom:2px;">Fraud Flags: <b style="float:right;margin-left:8px;color:${ratio >= 0.5 ? "#EF4444" : ratio > 0 ? "#D97706" : "#0891B2"}">${p.fraud_count}</b></div>
             <div style="margin-bottom:4px;">Volume: <b style="float:right;margin-left:8px;">RWF ${Math.round(p.total_amount).toLocaleString()}</b></div>
