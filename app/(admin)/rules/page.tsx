@@ -434,23 +434,41 @@ export default function RulesPage() {
         title="Rule Management"
         subtitle={`${items.length} detection rules • ${activeCount} active`}
         action={
-          <motion.button
-            onClick={() => setShowCreate((s) => !s)}
-            whileTap={{ scale: 0.97 }}
-            className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-[#0B1220] hover:bg-primary/90 transition inline-flex items-center gap-2"
-          >
-            <motion.svg
-              animate={{ rotate: showCreate ? 45 : 0 }}
-              transition={{ type: "spring", stiffness: 280, damping: 20 }}
-              viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
-              strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4"
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-success/30 bg-success/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-success">
+              <span className="block h-1.5 w-1.5 rounded-full bg-success animate-pulse" />
+              Live
+            </span>
+            <motion.button
+              onClick={() => setShowCreate((s) => !s)}
+              whileTap={{ scale: 0.97 }}
+              className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-[#0B1220] hover:bg-primary/90 transition inline-flex items-center gap-2"
             >
-              <path d="M12 5v14M5 12h14" />
-            </motion.svg>
-            {showCreate ? "Close" : "New rule"}
-          </motion.button>
+              <motion.svg
+                animate={{ rotate: showCreate ? 45 : 0 }}
+                transition={{ type: "spring", stiffness: 280, damping: 20 }}
+                viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
+                strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4"
+              >
+                <path d="M12 5v14M5 12h14" />
+              </motion.svg>
+              {showCreate ? "Close" : "New rule"}
+            </motion.button>
+          </div>
         }
       />
+
+      <div className="mb-5 flex items-start gap-2 rounded-lg border border-success/25 bg-success/5 px-4 py-2.5 text-xs text-text-secondary">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="mt-0.5 shrink-0 text-success">
+          <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+          <path d="m9 11 3 3L22 4" />
+        </svg>
+        <span>
+          Active rules are <b className="text-text">evaluated live</b> on every transaction. A <b className="text-text">block</b> rule
+          forces the blocked band, <b className="text-text">flag</b> raises the score, and <b className="text-text">allow</b> whitelists —
+          changes apply to the next transaction with no restart.
+        </span>
+      </div>
 
       {/* Stat tiles */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
