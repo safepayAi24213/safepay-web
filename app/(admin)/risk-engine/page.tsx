@@ -158,7 +158,7 @@ export default function RiskEnginePage() {
       setConfig(next);
       setDraftThresholds(next.thresholds);
       setDraftWeights({ ...next.signal_weights });
-      setSaveMsg("Configuration saved.");
+      setSaveMsg("Saved — now scoring live transactions.");
     } catch (err) {
       if (err instanceof RiskEngineApiError) {
         setSaveError(
@@ -258,12 +258,14 @@ export default function RiskEnginePage() {
     <div>
       <PageHeader
         title="Risk Engine"
-        subtitle="Configure thresholds, signal weights, and inspect blended scoring."
+        subtitle="Thresholds and signal weights that score every live transaction."
         action={
           <div className="flex items-center gap-2">
-            {config?.is_default && (
-              <Badge tone="ai">Defaults in use</Badge>
-            )}
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-success/30 bg-success/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-success">
+              <span className="block h-1.5 w-1.5 rounded-full bg-success animate-pulse" />
+              Live
+            </span>
+            {config?.is_default && <Badge tone="ai">Defaults in use</Badge>}
             {config?.updated_at && (
               <span className="text-xs text-text-muted">
                 Last edited {new Date(config.updated_at).toLocaleString()}
@@ -272,6 +274,17 @@ export default function RiskEnginePage() {
           </div>
         }
       />
+
+      <div className="mb-4 flex items-start gap-2 rounded-lg border border-success/25 bg-success/5 px-4 py-2.5 text-xs text-text-secondary">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="mt-0.5 shrink-0 text-success">
+          <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+          <path d="m9 11 3 3L22 4" />
+        </svg>
+        <span>
+          These settings are <b className="text-text">applied live</b> — the scoring engine reads them on the very next
+          transaction, no restart needed. Saving here changes how real payments are scored.
+        </span>
+      </div>
 
       {fetchError && (
         <div className="mb-4 rounded-lg border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger">
