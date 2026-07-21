@@ -71,7 +71,10 @@ function StatementSection({
   approved: boolean;
 }) {
   const { user: staff } = useAuth();
-  const [period, setPeriod] = useState<"today" | "month" | "custom">("month");
+  // Default to "This year" — a statement should show the account's activity on
+  // open, and monthly windows can be empty for accounts that were last active
+  // in a previous month. The user can still narrow to month/custom.
+  const [period, setPeriod] = useState<"month" | "months3" | "year" | "custom">("year");
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
   const [dir, setDir] = useState<"" | "out" | "in">("");
@@ -83,14 +86,19 @@ function StatementSection({
 
   const range = useMemo(() => {
     const now = new Date();
-    if (period === "today") {
-      const s = new Date(now);
-      s.setHours(0, 0, 0, 0);
-      return { start: s.toISOString(), end: now.toISOString(), label: "Today" };
-    }
     if (period === "month") {
       const s = new Date(now.getFullYear(), now.getMonth(), 1);
       return { start: s.toISOString(), end: now.toISOString(), label: "This month" };
+    }
+    if (period === "months3") {
+      const s = new Date(now);
+      s.setMonth(s.getMonth() - 3);
+      s.setHours(0, 0, 0, 0);
+      return { start: s.toISOString(), end: now.toISOString(), label: "Last 3 months" };
+    }
+    if (period === "year") {
+      const s = new Date(now.getFullYear(), 0, 1);
+      return { start: s.toISOString(), end: now.toISOString(), label: "This year" };
     }
     if (customStart && customEnd) {
       const s = new Date(`${customStart}T00:00:00`);
@@ -244,7 +252,7 @@ function StatementSection({
         {approved && (
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1 rounded-lg border border-border bg-surface p-1">
-            {(["today", "month", "custom"] as const).map((p) => (
+            {(["month", "months3", "year", "custom"] as const).map((p) => (
               <button
                 key={p}
                 onClick={() => setPeriod(p)}
@@ -252,7 +260,7 @@ function StatementSection({
                   period === p ? "bg-primary text-[#0B1220]" : "text-text-secondary hover:text-text"
                 }`}
               >
-                {p === "today" ? "Today" : p === "month" ? "This month" : "Custom"}
+                {p === "month" ? "This month" : p === "months3" ? "3 months" : p === "year" ? "This year" : "Custom"}
               </button>
             ))}
           </div>
@@ -656,9 +664,18 @@ export default function UserReviewPage() {
           ← Users
         </button>
         <div className="flex flex-wrap items-center gap-4">
-          <div className="grid h-14 w-14 place-items-center rounded-full bg-secondary/20 text-secondary text-xl font-bold border border-secondary/30">
-            {user.full_name.slice(0, 1).toUpperCase()}
-          </div>
+          {user.avatar_url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={`${API_BASE_URL}${user.avatar_url}`}
+              alt={user.full_name}
+              className="h-14 w-14 rounded-full border border-secondary/30 object-cover"
+            />
+          ) : (
+            <div className="grid h-14 w-14 place-items-center rounded-full bg-secondary/20 text-secondary text-xl font-bold border border-secondary/30">
+              {user.full_name.slice(0, 1).toUpperCase()}
+            </div>
+          )}
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-bold tracking-tight text-text">{user.full_name}</h1>
