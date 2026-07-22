@@ -130,8 +130,13 @@ export default function ProfilesPage() {
     };
   }, []);
 
-  // Debounce the search input
+  // Debounce the search input — only fetch when user has typed something
   useEffect(() => {
+    if (!search.trim()) {
+      setResults([]);
+      setSearching(false);
+      return;
+    }
     const id = setTimeout(() => {
       setSearching(true);
       setDebouncedSearch(search);
@@ -141,6 +146,7 @@ export default function ProfilesPage() {
 
   // Fetch users for the picker
   useEffect(() => {
+    if (!debouncedSearch.trim()) return;
     let cancelled = false;
     admin
       .users({ q: debouncedSearch, role: "user", limit: 20 })
@@ -238,22 +244,29 @@ export default function ProfilesPage() {
       <MotionCard index={0} interactive={false} className="mb-6">
         <CardHeader
           title="Select an end-user"
-          subtitle="Search by name, email or phone — only role 'user' is shown."
+          subtitle="Search by name or phone — only role 'user' is shown."
         />
         <div className="p-5">
-          <div ref={pickerRef} className="relative">
+          <div ref={pickerRef}>
             <input
               value={search}
               onChange={(e) => {
-                setSearch(e.target.value);
-                setShowDropdown(true);
+                const val = e.target.value;
+                setSearch(val);
+                setShowDropdown(val.trim().length > 0);
               }}
-              onFocus={() => setShowDropdown(true)}
-              placeholder="Type a name, email or phone…"
+              onFocus={() => {
+                if (search.trim().length > 0) setShowDropdown(true);
+              }}
+              placeholder="Type a name or phone…"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
               className="h-10 w-full rounded-lg border border-border bg-bg-elevated px-3 text-sm text-text outline-none placeholder:text-text-muted focus:border-primary focus:ring-2 focus:ring-primary/30 transition"
             />
             {showDropdown && (
-              <div className="absolute z-20 mt-1.5 max-h-80 w-full overflow-y-auto rounded-lg border border-border bg-surface-elevated shadow-elevated">
+              <div className="mt-2 max-h-72 overflow-y-auto rounded-lg border border-border bg-surface-elevated">
                 {searching && results.length === 0 && (
                   <div className="px-4 py-3 text-sm text-text-muted">
                     Searching…
@@ -261,7 +274,7 @@ export default function ProfilesPage() {
                 )}
                 {!searching && results.length === 0 && (
                   <div className="px-4 py-3 text-sm text-text-muted italic">
-                    No matching users.
+                    No matching users found.
                   </div>
                 )}
                 {results.map((u) => (
@@ -271,7 +284,7 @@ export default function ProfilesPage() {
                     onClick={() => handleSelect(u)}
                     className="flex w-full items-center gap-3 border-b border-border px-4 py-2.5 text-left transition last:border-b-0 hover:bg-surface"
                   >
-                    <div className="grid h-8 w-8 place-items-center rounded-full border border-secondary/40 bg-secondary/30 text-xs font-bold text-secondary">
+                    <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-secondary/40 bg-secondary/30 text-xs font-bold text-secondary">
                       {u.full_name.slice(0, 1).toUpperCase()}
                     </div>
                     <div className="min-w-0 flex-1">
@@ -279,8 +292,7 @@ export default function ProfilesPage() {
                         {u.full_name}
                       </div>
                       <div className="truncate text-xs text-text-muted">
-                        {u.email}
-                        {u.phone ? ` · ${u.phone}` : ""}
+                        {u.phone ?? "—"}
                       </div>
                     </div>
                     {!u.is_active && <Badge tone="danger">disabled</Badge>}
